@@ -1,5 +1,5 @@
 import * as C from './core.js?v=1';
-import { WORDS } from './words.js?v=1';
+import { WORDS } from './words.js?v=2';
 
 const { esc } = C;
 const COL = 'liar', MIN = 3, MAX = 12;
@@ -8,7 +8,7 @@ const app = document.getElementById('app');
 
 const st = {
   me: null, R: null, code: '', secret: null, secretOff: null, hidden: null,
-  key: '', done: new Set(), err: ''
+  key: '', done: new Set(), err: '', recent: []
 };
 
 const params = new URLSearchParams(location.search);
@@ -74,7 +74,7 @@ function home(err = '', code = '') {
     if (v !== codeIn.value) codeIn.value = v;
   });
   codeIn.addEventListener('keydown', e => { if (e.key === 'Enter') doJoin(); });
-  document.getElementById(code ? 'name' : 'name').focus();
+  document.getElementById('name').focus();
 }
 
 function readName() {
@@ -369,11 +369,13 @@ function guessHtml(r) {
     <div class="verdict">${esc(nameOf(r.caught))}</div>
     <p class="sub">라이어가 맞습니다. 제시어를 맞히는 중</p>
     ${cardHtml()}
+    <div class="foot" data-fill="host"></div>
   </section>`;
 }
 
 function fillGuess(r) {
   if (r.caught !== st.me) setFill('face', faceHtml(r));
+  setFill('host', amHost() ? '<button class="btn line" data-act="noguess">답 없음으로 끝내기</button>' : '');
 }
 
 /* 결과 */
@@ -442,6 +444,11 @@ app.addEventListener('click', async e => {
     if (a === 'start') return await start();
     if (a === 'skip') return await skipTurn();
     if (a === 'closevote') return closeVote();
+    if (a === 'noguess') {
+      const r = room();
+      if (r.phase === 'guess' && confirm('답 없음으로 끝낼까요?')) once(`g${r.g}`, () => finishGuess(null));
+      return;
+    }
     if (a === 'lobby') return await toLobby();
   } catch (err) { toast(C.errText(err)); }
 });
@@ -525,7 +532,9 @@ async function start() {
   if (ps.length < MIN) return;
   const cat = r.set.cat === '랜덤' || !WORDS[r.set.cat] ? C.pick(CATS) : r.set.cat;
   const list = WORDS[cat];
-  const word = C.pick(list);
+  const fresh = list.filter(w => !st.recent.includes(w));
+  const word = C.pick(fresh.length ? fresh : list);
+  st.recent = [word, ...st.recent].slice(0, 60);
   const liar = C.pick(ps);
   const fool = r.set.mode === 'fool' ? C.pick(list.filter(w => w !== word)) : null;
   const g = r.g + 1;
@@ -593,8 +602,8 @@ async function sendGuess() {
   } catch (e) { el.disabled = false; toast(C.errText(e)); }
 }
 
-// 띄어쓰기와 대소문자는 따지지 않는다
-const norm = w => String(w).normalize('NFC').replace(/\s+/g, '').toLowerCase();
+// 띄어쓰기, 문장부호, 대소문자는 따지지 않는다
+const norm = w => String(w).normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
 
 async function finishGuess(w) {
   const r = room(), h = await hidden();
