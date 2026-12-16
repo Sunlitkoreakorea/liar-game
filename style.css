@@ -249,3 +249,9 @@ input:focus { border-width: 2px; }
   .home h1 { font-size: 54px; }
   .deck { transform: scale(.85); transform-origin: top right; }
 }
+
+.bar .chip, .brand { white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 420px) {
+  .bar { gap: 5px; }
+  .bar .chip { padding: 0 9px; font-size: 13px; }
+}

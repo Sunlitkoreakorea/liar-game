@@ -1,5 +1,7 @@
 import * as C from './core.js?v=1';
 import { WORDS } from './words.js?v=2';
+import * as fx from './fx.js?v=4';
+const { fx: FX } = fx;
 
 const { esc } = C;
 const COL = 'liar', MIN = 3, MAX = 12;
@@ -121,6 +123,7 @@ function enter(code) {
   st.key = '';
   st.hidden = null;
   st.secret = null;
+  st.lastPh = null;
   st.done.clear();
   setUrl(code);
   st.R = C.watchRoom(COL, code, st.me, onChange, e => toast(C.errText(e)), () => leftRoom('방에서 내보내졌습니다'));
@@ -161,6 +164,13 @@ function render() {
     if (st.key !== 'gone') { st.key = 'gone'; app.innerHTML = '<p class="dim pad">방을 불러오는 중</p>'; }
     return;
   }
+  // 투표가 끝나거나 정답이 나오면 모두의 화면에 장면이 나온다
+  const L = st.lastPh;
+  const from = L && L.code === st.code && (L.g === r.g || L.phase === 'lobby') ? L.phase : null;
+  if (from && from !== r.phase) cutscene(r, from);
+  st.lastPh = { code: st.code, g: r.g, phase: r.phase };
+  fx.bgm(r.phase === 'result' ? null : 'liar');
+  if (!st.pre) { st.pre = true; FX.preload(['liar-start', 'liar-vote', 'liar-caught', 'liar-wrong', 'liar-kill', 'liar-escape']); }
   const myTurn = r.phase === 'clue' && turnPlayer() === st.me;
   const caughtMe = r.phase === 'guess' && r.caught === st.me;
   const key = [r.phase, r.g, myTurn ? 'T' + r.turn : '', caughtMe ? 'C' : ''].join(':');
@@ -182,6 +192,8 @@ function render() {
 function bar() {
   return `<header class="bar">
     <span class="brand">라이어 게임</span>
+    <button class="chip ghost${FX.sound() ? ' on' : ''}" data-act="sound" aria-pressed="${FX.sound()}">소리</button>
+    <button class="chip ghost${FX.scenes() ? ' on' : ''}" data-act="scene" aria-pressed="${FX.scenes()}">연출</button>
     <button class="chip" data-act="copy" title="초대 링크 복사">${esc(st.code)}</button>
     <button class="chip ghost" data-act="leave">나가기</button>
   </header>`;
@@ -442,6 +454,23 @@ function fillGuess(r) {
   setFill('host', amHost() ? '<button class="btn line" data-act="noguess">답 없음으로 끝내기</button>' : '');
 }
 
+/* 사건 영상과 소리 */
+
+function cutscene(r, from) {
+  const x = r.res, seed = `${st.code}:${r.g}`;
+  if (from === 'lobby' && r.phase === 'clue') return fx.play({ ev: 'liar-start', seed, title: r.cat, sub: '주제', line: 'liar-start' });
+  if (from === 'clue' && r.phase === 'vote') return fx.play({ ev: 'liar-vote', seed, title: '투표', line: 'liar-vote' });
+  if (from === 'vote' && r.phase === 'guess') return fx.play({ ev: 'liar-caught', seed, title: nameOf(r.caught), sub: '라이어', line: 'liar-caught' });
+  if (from === 'vote' && r.phase === 'result' && x) {
+    if (!x.pick) return fx.voice('liar-none');
+    return fx.play({ ev: 'liar-wrong', seed, title: nameOf(x.pick), sub: '시민이었습니다', line: 'liar-wrong' });
+  }
+  if (from === 'guess' && r.phase === 'result' && x) {
+    if (x.win === 'liar') return fx.play({ ev: 'liar-escape', seed, title: nameOf(x.liar), sub: `정답 ${x.word}`, line: 'liar-escape' });
+    return fx.play({ ev: 'liar-kill', seed, title: nameOf(x.liar), sub: x.guess === null ? '답 없음' : `오답 ${x.guess}`, line: 'liar-kill' });
+  }
+}
+
 /* 결과 */
 
 function resultHtml() {
@@ -494,6 +523,11 @@ app.addEventListener('click', async e => {
   try {
     if (a === 'create') return await doCreate();
     if (a === 'join') return await doJoin();
+    if (a === 'sound' || a === 'scene') {
+      const on = FX.toggle(a);
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+      return;
+    }
     if (a === 'copy') return await copyLink(b);
     if (a === 'leave') return await leave();
     if (a === 'clue') return await sendClue();
