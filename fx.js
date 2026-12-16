@@ -32,15 +32,20 @@ export const fx = {
 
 function applyMute() { if (master) master.gain.value = fx.sound() ? 1 : 0; }
 
+// 오디오는 하나만 만든다. 휴대폰은 첫 탭 전엔 멈춰 있다가 첫 탭에 깨어난다.
+function ensureCtx() {
+  if (ctx) return ctx;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  ctx = new AC();
+  master = ctx.createGain(); master.connect(ctx.destination);
+  musicGain = ctx.createGain(); musicGain.gain.value = 0.55; musicGain.connect(master);
+  applyMute();
+  return ctx;
+}
+
 function unlock() {
-  if (!ctx) {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    ctx = new AC();
-    master = ctx.createGain(); master.connect(ctx.destination);
-    musicGain = ctx.createGain(); musicGain.gain.value = 0.55; musicGain.connect(master);
-    applyMute();
-  }
+  if (!ensureCtx()) return;
   if (ctx.state === 'suspended') ctx.resume();
   if (musicName && !music) bgm(musicName);
 }
@@ -53,19 +58,12 @@ async function audio(path) {
     const res = await fetch(base + path);
     if (!res.ok) throw new Error(path);
     const ab = await res.arrayBuffer();
-    if (!ctx) unlockSilently();
+    if (!ensureCtx()) throw new Error('no audio');
     return await ctx.decodeAudioData(ab);
   })();
   buffers.set(path, p);
   p.catch(() => buffers.delete(path));
   return p;
-}
-function unlockSilently() {
-  const AC = window.AudioContext || window.webkitAudioContext;
-  ctx = new AC();
-  master = ctx.createGain(); master.connect(ctx.destination);
-  musicGain = ctx.createGain(); musicGain.gain.value = 0.55; musicGain.connect(master);
-  applyMute();
 }
 
 async function video(name) {

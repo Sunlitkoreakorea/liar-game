@@ -1,132 +1,41 @@
 import * as C from './core.js?v=1';
 import { WORDS } from './words.js?v=2';
-import * as fx from './fx.js?v=4';
-const { fx: FX } = fx;
+import * as fx from './fx.js?v=5';
+import { app, esc, setUrl, toast, copyLink, setFill, onceIn, bindHold, barHtml, toggleFx, startShell } from './shell.js?v=5';
 
-const { esc } = C;
 const COL = 'liar', MIN = 3, MAX = 12;
 const CATS = Object.keys(WORDS);
-const app = document.getElementById('app');
+const EVENTS = ['liar-start', 'liar-vote', 'liar-caught', 'liar-wrong', 'liar-kill', 'liar-escape'];
 
 const st = {
   me: null, R: null, code: '', secret: null, secretOff: null, hidden: null,
-  key: '', done: new Set(), err: '', recent: []
+  key: '', ph: '', last: null, done: new Set(), recent: []
 };
-
-const params = new URLSearchParams(location.search);
 if (C.EMU) window.__st = st;
-const NAME_KEY = 'liar-name';
+const once = onceIn(st.done);
 
-/* ---------- 시작 ---------- */
-
-boot();
-
-async function boot() {
-  app.innerHTML = '<p class="dim pad">연결 중</p>';
-  try {
-    st.me = await C.signIn();
-  } catch (e) {
-    return home(C.errText(e));
-  }
-  const code = (params.get('r') || '').toUpperCase();
-  if (C.CODE_RE.test(code)) {
-    try {
-      const seat = await C.hasSeat(COL, code, st.me);
-      if (seat) {
-        await C.joinRoom(COL, code, st.me, seat.name, MAX);
-        return enter(code);
-      }
-    } catch (e) { /* 방이 없어졌으면 첫 화면으로 */ }
-  }
-  home('', code);
-}
-
-function setUrl(code) {
-  const q = new URLSearchParams(location.search);
-  if (code) q.set('r', code); else q.delete('r');
-  const s = q.toString().replace(/emu=(&|$)/, 'emu$1');
-  history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
-}
-
-function inviteLink() {
-  return location.origin + location.pathname + '?r=' + st.code + (C.EMU ? '&emu' : '');
-}
-
-/* ---------- 첫 화면 ---------- */
-
-function home(err = '', code = '') {
-  st.key = 'home';
-  const name = localStorage.getItem(NAME_KEY) || '';
-  app.innerHTML = `
-    <section class="home">
-      <div class="hero"><h1>라이어<br>게임</h1>
-        <div class="deck" aria-hidden="true"><i></i><i></i><i class="r"></i></div></div>
-      <label class="field"><span>이름</span>
-        <input id="name" maxlength="12" autocomplete="off" value="${esc(name)}"></label>
-      <div class="join">
-        <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"
-          placeholder="방 코드" value="${esc(code)}">
-        <button class="btn" data-act="join">입장</button>
-      </div>
-      <button class="btn line" data-act="create">방 만들기</button>
-      <p class="err" id="err">${esc(err)}</p>
-    </section>`;
-  const codeIn = document.getElementById('code');
-  codeIn.addEventListener('input', () => {
-    const v = codeIn.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (v !== codeIn.value) codeIn.value = v;
-  });
-  codeIn.addEventListener('keydown', e => { if (e.key === 'Enter') doJoin(); });
-  document.getElementById('name').focus();
-}
-
-function readName() {
-  const n = document.getElementById('name').value.trim().replace(/\s+/g, ' ');
-  if (!n) { showErr('이름을 적어 주세요'); return null; }
-  localStorage.setItem(NAME_KEY, n);
-  return n;
-}
-function showErr(t) { const e = document.getElementById('err'); if (e) e.textContent = t; }
-
-let homeBusy = false;
-async function doCreate() {
-  if (homeBusy || !st.me) return;
-  const name = readName(); if (!name) return;
-  homeBusy = true; showErr('');
-  try {
-    const code = await C.createRoom(COL, st.me, name, {
-      set: { cat: '랜덤', mode: 'normal', rounds: 1 },
-      order: [], turn: 0, rounds: 1, clues: [], cat: '', caught: null, votes: {}, res: null
-    });
-    enter(code);
-  } catch (e) { showErr(C.errText(e)); }
-  homeBusy = false;
-}
-
-async function doJoin() {
-  if (homeBusy || !st.me) return;
-  const name = readName(); if (!name) return;
-  const code = document.getElementById('code').value.trim().toUpperCase();
-  if (!C.CODE_RE.test(code)) return showErr('방 코드 4자리를 확인해 주세요');
-  homeBusy = true; showErr('');
-  try {
-    await C.joinRoom(COL, code, st.me, name, MAX);
-    enter(code);
-  } catch (e) { showErr(C.errText(e)); }
-  homeBusy = false;
-}
+const shell = startShell({
+  col: COL, max: MAX, nameKey: 'liar-name',
+  hero: `<div class="hero"><h1>라이어<br>게임</h1>
+    <div class="deck" aria-hidden="true"><i></i><i></i><i class="r"></i></div></div>`,
+  init: () => ({
+    set: { cat: '랜덤', mode: 'normal', rounds: 1 },
+    order: [], turn: 0, rounds: 1, clues: [], cat: '', caught: null, votes: {}, res: null
+  }),
+  signedIn: u => { st.me = u; },
+  enter,
+  onHome: () => { st.key = 'home'; fx.bgm(null); }
+});
+shell.boot();
 
 /* ---------- 방 ---------- */
 
 function enter(code) {
-  st.code = code;
-  st.key = '';
-  st.hidden = null;
-  st.secret = null;
-  st.lastPh = null;
+  Object.assign(st, { code, key: '', hidden: null, secret: null, last: null });
   st.done.clear();
   setUrl(code);
-  st.R = C.watchRoom(COL, code, st.me, onChange, e => toast(C.errText(e)), () => leftRoom('방에서 내보내졌습니다'));
+  fx.fx.preload(EVENTS);
+  st.R = C.watchRoom(COL, code, st.me, render, e => toast(C.errText(e)), () => leftRoom('방장이 내보냈습니다'));
   st.secretOff = C.onSnapshot(C.doc(C.db, COL, code, 'secret', st.me), s => {
     st.secret = s.exists() ? s.data() : null;
     render();
@@ -138,12 +47,7 @@ function leftRoom(msg = '') {
   st.secretOff = null;
   st.R = null;
   setUrl('');
-  home(msg, '');
-}
-
-function onChange() {
-  render();
-  direct();
+  shell.home(msg, '');
 }
 
 const R = () => st.R;
@@ -157,6 +61,11 @@ const mySecret = () => (st.secret && st.secret.g === room().g ? st.secret : null
 
 /* ---------- 그리기 ---------- */
 
+const SCREENS = {
+  lobby: [lobbyHtml, fillLobby], clue: [clueHtml, fillClue], vote: [voteHtml, fillVote],
+  guess: [guessHtml, fillGuess], result: [resultHtml, fillResult]
+};
+
 function render() {
   if (!st.R) return;
   const r = room();
@@ -164,61 +73,40 @@ function render() {
     if (st.key !== 'gone') { st.key = 'gone'; app.innerHTML = '<p class="dim pad">방을 불러오는 중</p>'; }
     return;
   }
-  // 투표가 끝나거나 정답이 나오면 모두의 화면에 장면이 나온다
-  const L = st.lastPh;
-  const from = L && L.code === st.code && (L.g === r.g || L.phase === 'lobby') ? L.phase : null;
-  if (from && from !== r.phase) cutscene(r, from);
-  st.lastPh = { code: st.code, g: r.g, phase: r.phase };
-  fx.bgm(r.phase === 'result' ? null : 'liar');
-  if (!st.pre) { st.pre = true; FX.preload(['liar-start', 'liar-vote', 'liar-caught', 'liar-wrong', 'liar-kill', 'liar-escape']); }
+  if (amHost()) direct(r);
+  scenes(r);
+  const scr = SCREENS[r.phase];
+  if (!scr) return;
   const myTurn = r.phase === 'clue' && turnPlayer() === st.me;
   const caughtMe = r.phase === 'guess' && r.caught === st.me;
   const key = [r.phase, r.g, myTurn ? 'T' + r.turn : '', caughtMe ? 'C' : ''].join(':');
   if (key !== st.key) {
     st.key = key;
     // 단계가 바뀌면 맨 위부터 보이게
-    const ph = `${r.phase}:${r.g}:${r.d || 0}`;
+    const ph = `${r.phase}:${r.g}`;
     if (st.ph !== ph) { st.ph = ph; scrollTo(0, 0); }
-    app.innerHTML = bar() + ({ lobby: lobbyHtml, clue: clueHtml, vote: voteHtml, guess: guessHtml, result: resultHtml }[r.phase] || (() => ''))(r);
-    bindHold();
-    const ci = document.getElementById('clue');
-    if (ci) { ci.focus(); ci.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) sendClue(); }); }
-    const gi = document.getElementById('guess');
-    if (gi) { gi.focus(); gi.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) sendGuess(); }); }
+    app.innerHTML = barHtml('라이어 게임', st.code) + scr[0](r);
+    bindHold(16);
+    for (const [id, send] of [['clue', sendClue], ['guess', sendGuess]]) {
+      const el = document.getElementById(id);
+      if (el) { el.focus(); el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) send(); }); }
+    }
   }
-  fill(r);
+  scr[1](r);
 }
 
-function bar() {
-  return `<header class="bar">
-    <span class="brand">라이어 게임</span>
-    <button class="chip ghost${FX.sound() ? ' on' : ''}" data-act="sound" aria-pressed="${FX.sound()}">소리</button>
-    <button class="chip ghost${FX.scenes() ? ' on' : ''}" data-act="scene" aria-pressed="${FX.scenes()}">연출</button>
-    <button class="chip" data-act="copy" title="초대 링크 복사">${esc(st.code)}</button>
-    <button class="chip ghost" data-act="leave">나가기</button>
-  </header>`;
-}
-
-function setFill(name, html) {
-  const el = app.querySelector(`[data-fill="${name}"]`);
-  if (el && el.__html !== html) { el.innerHTML = html; el.__html = html; }
-}
-
-function fill(r) {
-  const f = { lobby: fillLobby, clue: fillClue, vote: fillVote, guess: fillGuess, result: fillResult }[r.phase];
-  if (f) f(r);
-}
+// 두 칸 배치: PC에서는 오른쪽에 기록이 붙고, 휴대폰에서는 아래로 이어진다
+const cols = (cls, main, side) => `<section class="${cls} cols"><div class="main">${main}</div><aside class="side">${side}</aside></section>`;
 
 /* 대기실 */
 
 function lobbyHtml() {
-  return `<section class="lobby">
+  return cols('lobby', `
     <div class="bigcode"><span>${esc(st.code)}</span><button class="chip" data-act="copy">초대 링크 복사</button></div>
     <h2 class="label" data-fill="count"></h2>
-    <ul class="people" data-fill="people"></ul>
+    <ul class="people" data-fill="people"></ul>`, `
     <div data-fill="settings"></div>
-    <div class="foot" data-fill="start"></div>
-  </section>`;
+    <div class="foot" data-fill="start"></div>`);
 }
 
 function fillLobby(r) {
@@ -259,38 +147,19 @@ function cardHtml() {
   </div>`;
 }
 
-function faceHtml(r) {
+function faceHtml() {
   const s = mySecret();
   if (!s) return '<span class="dim">받는 중</span>';
   if (s.word === null) return `<span class="liar">라이어</span><small>주제 ${esc(s.cat)}</small>`;
   return `<span class="word">${esc(s.word)}</span><small>주제 ${esc(s.cat)}</small>`;
 }
 
-function bindHold() {
-  const c = app.querySelector('[data-hold]');
-  if (!c) return;
-  const on = e => { e.preventDefault(); c.classList.add('open'); };
-  const off = () => { c.classList.remove('open'); c.style.removeProperty('--rx'); c.style.removeProperty('--ry'); };
-  c.addEventListener('pointerdown', on);
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => c.addEventListener(ev, off));
-  // 누른 채 움직이면 카드가 따라 기운다
-  c.addEventListener('pointermove', e => {
-    const b = c.getBoundingClientRect();
-    c.style.setProperty('--ry', `${((e.clientX - b.left) / b.width - 0.5) * 16}deg`);
-    c.style.setProperty('--rx', `${-((e.clientY - b.top) / b.height - 0.5) * 16}deg`);
-  });
-  c.addEventListener('contextmenu', e => e.preventDefault());
-  c.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); c.classList.add('open'); } });
-  c.addEventListener('keyup', off);
-  c.addEventListener('blur', off);
-}
-
 /* 원형 테이블: 나는 앞쪽 가운데, 나머지는 둘레에 앉는다 */
 
-function tableHtml(r, fillName) {
+function tableHtml(r) {
   return `<div class="table3d">
     <div class="felt"><span>${esc(r.cat)}</span></div>
-    <div class="seats" data-fill="${fillName}"></div>
+    <div class="seats" data-fill="seats"></div>
   </div>`;
 }
 
@@ -343,16 +212,16 @@ function turnPlayer() {
 
 function clueHtml(r) {
   const mine = turnPlayer() === st.me;
-  return `<section class="play">
+  return cols('play', `
     <div class="topline"><span>주제 <b>${esc(r.cat)}</b></span><span data-fill="round"></span></div>
     ${cardHtml()}
-    ${tableHtml(r, 'table')}
-    <ol class="turns" data-fill="turns"></ol>
+    ${tableHtml(r)}
     ${mine ? `<div class="say">
       <input id="clue" maxlength="40" autocomplete="off" placeholder="제시어 설명 한마디">
       <button class="btn" data-act="clue">말하기</button></div>` : ''}
-    <div class="foot" data-fill="host"></div>
-  </section>`;
+    <div class="foot" data-fill="host"></div>`, `
+    <h2 class="label">설명</h2>
+    <ol class="turns" data-fill="turns"></ol>`);
 }
 
 function turnsHtml(r, live) {
@@ -378,10 +247,10 @@ function turnsHtml(r, live) {
 
 function fillClue(r) {
   const n = r.order.length;
-  setFill('face', faceHtml(r));
+  setFill('face', faceHtml());
   setFill('round', `${Math.min(r.rounds, Math.floor(r.turn / n) + 1)} / ${r.rounds} 바퀴`);
   setFill('turns', turnsHtml(r, true));
-  setFill('table', seatsHtml(r, 'clue'));
+  setFill('seats', seatsHtml(r, 'clue'));
   setFill('host', amHost() ? `<button class="btn line" data-act="skip">${esc(nameOf(turnPlayer()))} 차례 넘기기</button>` : '');
 }
 
@@ -401,39 +270,37 @@ async function sendClue() {
 /* 투표 */
 
 function voteHtml(r) {
-  return `<section class="play">
+  return cols('play', `
     <div class="topline"><span>라이어 투표</span><span data-fill="count"></span></div>
     ${cardHtml()}
-    ${tableHtml(r, 'seats')}
+    ${tableHtml(r)}
     <div class="grid" data-fill="vote"></div>
+    <div class="foot" data-fill="host"></div>`, `
     <h2 class="label">설명</h2>
-    <ol class="turns" data-fill="turns"></ol>
-    <div class="foot" data-fill="host"></div>
-  </section>`;
+    <ol class="turns" data-fill="turns"></ol>`);
 }
 
-function voters(r) { return r.order.filter(u => !isOut(u)); }
+const voters = r => r.order.filter(u => !isOut(u));
 function votedNow(r, u) { const v = P()[u] && P()[u].vote; return v && v.g === r.g ? v.t : null; }
 
 function fillVote(r) {
   const vs = voters(r);
-  const done = vs.filter(u => votedNow(r, u)).length;
-  setFill('face', faceHtml(r));
-  setFill('count', `${done} / ${vs.length}`);
+  setFill('face', faceHtml());
+  setFill('count', `${vs.filter(u => votedNow(r, u)).length} / ${vs.length}`);
   const my = votedNow(r, st.me);
   const can = inGame() && !isOut(st.me);
   setFill('vote', r.order.filter(u => u !== st.me && !isOut(u)).map(u =>
     `<button class="pick${my === u ? ' on' : ''}" data-act="vote" data-u="${u}" ${can ? '' : 'disabled'}>${esc(nameOf(u))}</button>`).join(''));
   setFill('turns', turnsHtml(r, false));
   setFill('seats', seatsHtml(r, 'vote'));
-  setFill('host', amHost() ? `<button class="btn line" data-act="closevote">투표 마감</button>` : '');
+  setFill('host', amHost() ? '<button class="btn line" data-act="closevote">투표 마감</button>' : '');
 }
 
 /* 정답 맞히기 */
 
 function guessHtml(r) {
   if (r.caught === st.me) {
-    return `<section class="play">
+    return `<section class="play narrow">
       <div class="verdict liarc">들켰습니다</div>
       <p class="sub">시민들의 제시어는?</p>
       <div class="say">
@@ -441,7 +308,7 @@ function guessHtml(r) {
         <button class="btn" data-act="guess">정답</button></div>
     </section>`;
   }
-  return `<section class="play">
+  return `<section class="play narrow">
     <div class="verdict">${esc(nameOf(r.caught))}</div>
     <p class="sub">라이어가 맞습니다. 제시어를 맞히는 중</p>
     ${cardHtml()}
@@ -450,46 +317,53 @@ function guessHtml(r) {
 }
 
 function fillGuess(r) {
-  if (r.caught !== st.me) setFill('face', faceHtml(r));
-  setFill('host', amHost() ? '<button class="btn line" data-act="noguess">답 없음으로 끝내기</button>' : '');
+  if (r.caught !== st.me) setFill('face', faceHtml());
+  setFill('host', amHost() ? '<button class="btn line" data-act="noguess">답 없이 끝내기</button>' : '');
 }
 
 /* 사건 영상과 소리 */
 
-function cutscene(r, from) {
+function scenes(r) {
+  fx.bgm(r.phase === 'result' ? null : 'liar');
+  // 게임을 시작하면 판 번호가 오르므로, 대기실에서 넘어온 경우는 판 번호가 달라도 같은 흐름으로 본다
+  const L = st.last;
+  const from = L && L.code === st.code && (L.g === r.g || L.phase === 'lobby') ? L.phase : null;
+  st.last = { code: st.code, g: r.g, phase: r.phase };
+  if (!from || from === r.phase) return;
   const x = r.res, seed = `${st.code}:${r.g}`;
-  if (from === 'lobby' && r.phase === 'clue') return fx.play({ ev: 'liar-start', seed, title: r.cat, sub: '주제', line: 'liar-start' });
-  if (from === 'clue' && r.phase === 'vote') return fx.play({ ev: 'liar-vote', seed, title: '투표', line: 'liar-vote' });
-  if (from === 'vote' && r.phase === 'guess') return fx.play({ ev: 'liar-caught', seed, title: nameOf(r.caught), sub: '라이어', line: 'liar-caught' });
-  if (from === 'vote' && r.phase === 'result' && x) {
-    if (!x.pick) return fx.voice('liar-none');
-    return fx.play({ ev: 'liar-wrong', seed, title: nameOf(x.pick), sub: '시민이었습니다', line: 'liar-wrong' });
-  }
-  if (from === 'guess' && r.phase === 'result' && x) {
-    if (x.win === 'liar') return fx.play({ ev: 'liar-escape', seed, title: nameOf(x.liar), sub: `정답 ${x.word}`, line: 'liar-escape' });
-    return fx.play({ ev: 'liar-kill', seed, title: nameOf(x.liar), sub: x.guess === null ? '답 없음' : `오답 ${x.guess}`, line: 'liar-kill' });
+  const play = (ev, title, sub) => fx.play({ ev, seed, title, sub, line: ev });
+  if (from === 'lobby' && r.phase === 'clue') return play('liar-start', r.cat, '주제');
+  if (from === 'clue' && r.phase === 'vote') return play('liar-vote', '투표');
+  if (from === 'vote' && r.phase === 'guess') return play('liar-caught', nameOf(r.caught), '라이어');
+  if (r.phase !== 'result' || !x) return;
+  if (from === 'vote') return x.pick ? play('liar-wrong', nameOf(x.pick), '시민이었습니다') : fx.voice('liar-none');
+  if (from === 'guess') {
+    if (x.win === 'liar') return play('liar-escape', nameOf(x.liar), `정답 ${x.word}`);
+    return play('liar-kill', nameOf(x.liar), x.guess === null ? '답 없음' : `오답 ${x.guess}`);
   }
 }
 
 /* 결과 */
 
 function resultHtml() {
-  return `<section class="play">
+  return cols('play', `
     <div data-fill="res"></div>
-    <div class="foot" data-fill="host"></div>
-  </section>`;
+    <div class="foot" data-fill="host"></div>`, `
+    <div data-fill="resside"></div>`);
 }
 
 function fillResult(r) {
   const x = r.res;
   if (!x) return;
   const liarWin = x.win === 'liar';
-  let why;
-  if (x.guess !== undefined && x.pick === x.liar) why = x.guess === null ? '답을 내지 못함' : (liarWin ? '제시어를 맞힘' : '제시어를 틀림');
-  else why = x.pick ? `${nameOf(x.pick)} 지목` : (x.tie ? '동점' : '투표 없음');
+  const guessed = x.guess !== undefined && x.pick === x.liar;
+  const why = guessed
+    ? (x.guess === null ? '답을 내지 못함' : (liarWin ? '제시어를 맞힘' : '제시어를 틀림'))
+    : (x.pick ? `${nameOf(x.pick)} 지목` : (x.tie ? '동점' : '투표 없음'));
+  const votes = r.votes || {};
   const tally = {};
-  Object.values(r.votes || {}).forEach(t => { tally[t] = (tally[t] || 0) + 1; });
-  const from = u => r.order.filter(v => r.votes && r.votes[v] === u).map(v => esc(nameOf(v))).join(', ');
+  Object.values(votes).forEach(t => { tally[t] = (tally[t] || 0) + 1; });
+  const from = u => r.order.filter(v => votes[v] === u).map(v => esc(nameOf(v))).join(', ');
   const rows = r.order.slice().sort((a, b) => (tally[b] || 0) - (tally[a] || 0)).map(u => `<li>
       <span class="nm">${esc(nameOf(u))}${u === x.liar ? ' <b class="red">라이어</b>' : ''}</span>
       <span class="dim">${from(u)}</span>
@@ -505,8 +379,9 @@ function fillResult(r) {
       <dt>라이어</dt><dd>${esc(nameOf(x.liar))}</dd>
       <dt>제시어</dt><dd>${esc(x.word)}</dd>
       ${x.fool ? `<dt>라이어 단어</dt><dd>${esc(x.fool)}</dd>` : ''}
-      ${x.guess !== undefined && x.pick === x.liar ? `<dt>라이어의 답</dt><dd>${x.guess === null ? '없음' : esc(x.guess)}</dd>` : ''}
-    </dl>
+      ${guessed ? `<dt>라이어의 답</dt><dd>${x.guess === null ? '없음' : esc(x.guess)}</dd>` : ''}
+    </dl>`);
+  setFill('resside', `
     <h2 class="label">투표</h2>
     <ul class="tally">${rows}</ul>
     <h2 class="label">설명</h2>
@@ -518,80 +393,39 @@ function fillResult(r) {
 
 app.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]');
-  if (!b || b.disabled) return;
+  if (!b || b.disabled || !st.R) return;
   const a = b.dataset.act;
   try {
-    if (a === 'create') return await doCreate();
-    if (a === 'join') return await doJoin();
-    if (a === 'sound' || a === 'scene') {
-      const on = FX.toggle(a);
-      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
-      return;
-    }
-    if (a === 'copy') return await copyLink(b);
+    if (toggleFx(a, b)) return;
+    if (a === 'copy') return await copyLink(b, st.code);
     if (a === 'leave') return await leave();
     if (a === 'clue') return await sendClue();
+    if (a === 'guess') return await sendGuess();
     if (a === 'vote') {
       const r = room();
+      if (r.phase !== 'vote') return;
       if (votedNow(r, st.me) !== b.dataset.u) flyVote(b.dataset.u);
       return await C.updateDoc(R().ref('players', st.me), { vote: { g: r.g, t: b.dataset.u } });
     }
-    if (a === 'guess') return await sendGuess();
     if (!amHost()) return;
+    const r = room();
     if (a === 'kick') return await R().kick(b.dataset.u);
     if (a === 'set') return await C.updateDoc(R().ref(), { ['set.' + b.dataset.k]: b.dataset.v });
-    if (a === 'rounds') {
-      const v = Math.max(1, Math.min(3, room().set.rounds + Number(b.dataset.d)));
-      return await C.updateDoc(R().ref(), { 'set.rounds': v });
-    }
+    if (a === 'rounds') return await C.updateDoc(R().ref(), { 'set.rounds': Math.max(1, Math.min(3, r.set.rounds + Number(b.dataset.d))) });
     if (a === 'start') return await start();
-    if (a === 'skip') return await skipTurn();
-    if (a === 'closevote') return closeVote();
-    if (a === 'noguess') {
-      const r = room();
-      if (r.phase === 'guess' && confirm('답 없음으로 끝낼까요?')) once(`g${r.g}`, () => finishGuess(null));
-      return;
-    }
+    if (a === 'skip' && r.phase === 'clue') return once(`c${r.g}:${r.turn}`, () => advance(turnPlayer(), null));
+    if (a === 'closevote' && r.phase === 'vote') return once(`v${r.g}`, closeVote);
+    if (a === 'noguess' && r.phase === 'guess' && confirm('답 없이 끝낼까요?')) return once(`g${r.g}`, () => finishGuess(null));
     if (a === 'lobby') return await toLobby();
   } catch (err) { toast(C.errText(err)); }
 });
 
-app.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.isComposing && e.target.id === 'name' && st.key === 'home') {
-    const c = document.getElementById('code');
-    if (c && c.value.trim()) doJoin(); else doCreate();
-  }
-});
-
-async function copyLink(b) {
-  const link = inviteLink();
-  try {
-    await navigator.clipboard.writeText(link);
-  } catch {
-    prompt('초대 링크', link);
-    return;
-  }
-  const t = b.textContent;
-  b.textContent = '복사됨';
-  setTimeout(() => { b.textContent = t; }, 1200);
-}
-
 async function leave() {
   const r = room();
-  if (r && r.phase !== 'lobby' && inGame() && !confirm('게임에서 나갈까요?')) return;
+  if (r && r.phase !== 'lobby' && r.phase !== 'result' && inGame() && !confirm('게임에서 나갈까요?')) return;
   const cur = st.R;
-  try { await cur.leave(); } catch (e) { cur.stop(); }
+  try { await cur.leave(); } catch { cur.stop(); }
   leftRoom('');
-}
-
-let toastT;
-function toast(t) {
-  let el = document.getElementById('toast');
-  if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
-  el.textContent = t;
-  el.classList.add('show');
-  clearTimeout(toastT);
-  toastT = setTimeout(() => el.classList.remove('show'), 2600);
 }
 
 /* ---------- 방장 진행 ---------- */
@@ -601,19 +435,13 @@ async function hidden() {
   if (st.hidden && st.hidden.g === r.g) return st.hidden;
   const s = await C.getDoc(R().ref('hidden', 'state'));
   st.hidden = s.exists() ? s.data() : null;
-  return st.hidden && st.hidden.g === r.g ? st.hidden : null;
+  if (!st.hidden || st.hidden.g !== r.g) throw new Error('게임 정보를 읽지 못했습니다');
+  return st.hidden;
 }
 
-// 같은 일을 두 번 하지 않도록 한 번만 실행
-function once(key, fn) {
-  if (st.done.has(key)) return;
-  st.done.add(key);
-  Promise.resolve().then(fn).catch(e => { st.done.delete(key); toast(C.errText(e)); });
-}
-
-function direct() {
-  if (!amHost()) return;
-  const r = room(), ps = P();
+// 방장 화면에서만: 차례, 투표, 정답이 들어오면 다음으로 넘긴다
+function direct(r) {
+  const ps = P();
   if (r.phase === 'clue') {
     const u = turnPlayer();
     const c = ps[u] && ps[u].clue;
@@ -621,7 +449,7 @@ function direct() {
     else if (isOut(u)) once(`c${r.g}:${r.turn}`, () => advance(u, null));
   } else if (r.phase === 'vote') {
     const vs = voters(r);
-    if (vs.length && vs.every(u => votedNow(r, u))) once(`v${r.g}`, closeVoteNow);
+    if (vs.length && vs.every(u => votedNow(r, u))) once(`v${r.g}`, closeVote);
   } else if (r.phase === 'guess') {
     const p = ps[r.caught];
     if (p && p.guess && p.guess.g === r.g) once(`g${r.g}`, () => finishGuess(p.guess.w));
@@ -632,7 +460,7 @@ function direct() {
 async function start() {
   const r = room();
   const ps = R().active();
-  if (ps.length < MIN) return;
+  if (r.phase !== 'lobby' || ps.length < MIN) return;
   const cat = r.set.cat === '랜덤' || !WORDS[r.set.cat] ? C.pick(CATS) : r.set.cat;
   const list = WORDS[cat];
   const fresh = list.filter(w => !st.recent.includes(w));
@@ -661,20 +489,10 @@ async function advance(u, t) {
   await C.updateDoc(R().ref(), up);
 }
 
-function skipTurn() {
+async function closeVote() {
   const r = room();
-  if (r.phase !== 'clue') return;
-  once(`c${r.g}:${r.turn}`, () => advance(turnPlayer(), null));
-}
-
-function closeVote() {
-  const r = room();
-  if (r.phase === 'vote') once(`v${r.g}`, closeVoteNow);
-}
-
-async function closeVoteNow() {
-  const r = room(), h = await hidden();
-  if (!h) throw new Error('게임 정보를 읽지 못했습니다');
+  if (r.phase !== 'vote') return;
+  const h = await hidden();
   const votes = {}, tally = {};
   for (const u of voters(r)) {
     const t = votedNow(r, u);
@@ -709,8 +527,9 @@ async function sendGuess() {
 const norm = w => String(w).normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
 
 async function finishGuess(w) {
-  const r = room(), h = await hidden();
-  if (!h || r.phase !== 'guess') return;
+  const r = room();
+  if (r.phase !== 'guess') return;
+  const h = await hidden();
   const hit = w !== null && norm(w) === norm(h.word);
   await C.updateDoc(R().ref(), {
     phase: 'result',

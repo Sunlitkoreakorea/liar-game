@@ -255,3 +255,29 @@ input:focus { border-width: 2px; }
   .bar { gap: 5px; }
   .bar .chip { padding: 0 9px; font-size: 13px; }
 }
+
+/* PC: 넓은 화면에서는 왼쪽에 게임, 오른쪽에 기록 */
+.cols .side:empty { display: none; }
+@media (min-width: 900px) {
+  #app { max-width: 1120px; padding-left: 32px; padding-right: 32px; }
+  .home { max-width: 440px; margin: 0 auto; padding-top: 14vh; }
+  .bar { margin-bottom: 26px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 44px; align-items: start; }
+  .cols:has(> .side:empty) { grid-template-columns: minmax(0, 640px); justify-content: center; }
+  .side { position: sticky; top: 24px; max-height: calc(100dvh - 48px); overflow-y: auto; }
+  .side > .label:first-child, .side > div:first-child > .label:first-child, .side > div:first-child > .setting:first-child .label { margin-top: 0; }
+  .narrow { max-width: 560px; margin: 0 auto; }
+  .card { height: 200px; }
+  .card .word { font-size: 52px; }
+  .card .liar { font-size: 56px; }
+  .table3d { height: 360px; }
+  .felt span { font-size: 38px; }
+  .seat { width: 90px; }
+  .seat .av { width: 46px; height: 46px; font-size: 19px; }
+  .seat .nm { font-size: 13px; max-width: 90px; }
+  .bub { font-size: 15px; max-width: 190px; }
+  .grid { grid-template-columns: repeat(3, 1fr); }
+  .bigcode span { font-size: 72px; }
+  .verdict { font-size: 56px; }
+  .reveal { width: 180px; height: 240px; }
+}
