@@ -57,7 +57,8 @@ function home(err = '', code = '') {
   const name = localStorage.getItem(NAME_KEY) || '';
   app.innerHTML = `
     <section class="home">
-      <h1>라이어<br>게임</h1>
+      <div class="hero"><h1>라이어<br>게임</h1>
+        <div class="deck" aria-hidden="true"><i></i><i></i><i class="r"></i></div></div>
       <label class="field"><span>이름</span>
         <input id="name" maxlength="12" autocomplete="off" value="${esc(name)}"></label>
       <div class="join">
@@ -165,6 +166,9 @@ function render() {
   const key = [r.phase, r.g, myTurn ? 'T' + r.turn : '', caughtMe ? 'C' : ''].join(':');
   if (key !== st.key) {
     st.key = key;
+    // 단계가 바뀌면 맨 위부터 보이게
+    const ph = `${r.phase}:${r.g}:${r.d || 0}`;
+    if (st.ph !== ph) { st.ph = ph; scrollTo(0, 0); }
     app.innerHTML = bar() + ({ lobby: lobbyHtml, clue: clueHtml, vote: voteHtml, guess: guessHtml, result: resultHtml }[r.phase] || (() => ''))(r);
     bindHold();
     const ci = document.getElementById('clue');
@@ -236,8 +240,10 @@ function fillLobby(r) {
 function cardHtml() {
   if (!inGame()) return '<div class="card spect"><span>관전 중</span></div>';
   return `<div class="card" data-hold tabindex="0">
-    <div class="back"><span>길게 눌러 확인</span></div>
-    <div class="face" data-fill="face"></div>
+    <div class="inner">
+      <div class="back"><span>길게 눌러 확인</span></div>
+      <div class="face" data-fill="face"></div>
+    </div>
   </div>`;
 }
 
@@ -252,13 +258,67 @@ function bindHold() {
   const c = app.querySelector('[data-hold]');
   if (!c) return;
   const on = e => { e.preventDefault(); c.classList.add('open'); };
-  const off = () => c.classList.remove('open');
+  const off = () => { c.classList.remove('open'); c.style.removeProperty('--rx'); c.style.removeProperty('--ry'); };
   c.addEventListener('pointerdown', on);
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => c.addEventListener(ev, off));
+  // 누른 채 움직이면 카드가 따라 기운다
+  c.addEventListener('pointermove', e => {
+    const b = c.getBoundingClientRect();
+    c.style.setProperty('--ry', `${((e.clientX - b.left) / b.width - 0.5) * 16}deg`);
+    c.style.setProperty('--rx', `${-((e.clientY - b.top) / b.height - 0.5) * 16}deg`);
+  });
   c.addEventListener('contextmenu', e => e.preventDefault());
   c.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); c.classList.add('open'); } });
   c.addEventListener('keyup', off);
   c.addEventListener('blur', off);
+}
+
+/* 원형 테이블: 나는 앞쪽 가운데, 나머지는 둘레에 앉는다 */
+
+function tableHtml(r, fillName) {
+  return `<div class="table3d">
+    <div class="felt"><span>${esc(r.cat)}</span></div>
+    <div class="seats" data-fill="${fillName}"></div>
+  </div>`;
+}
+
+function seatsHtml(r, mode) {
+  const n = r.order.length;
+  const me = Math.max(0, r.order.indexOf(st.me));
+  const last = mode === 'clue' && r.clues.length ? r.clues[r.clues.length - 1] : null;
+  const speaking = mode === 'clue' ? turnPlayer() : null;
+  return r.order.map((u, i) => {
+    const a = Math.PI / 2 + ((i - me) / n) * Math.PI * 2;
+    const x = 50 + 41 * Math.cos(a), y = 47 + 37 * Math.sin(a);
+    const depth = (Math.sin(a) + 1) / 2;
+    const below = Math.sin(a) < -0.2;   // 뒤쪽 자리는 말풍선을 아래(테이블 쪽)로
+    let bub = '';
+    if (last && last.u === u && last.t !== null) bub = `<span class="bub${below ? ' down' : ''}">${esc(last.t)}</span>`;
+    else if (speaking === u && !(last && last.u === u)) bub = `<span class="bub dots${below ? ' down' : ''}"><i></i><i></i><i></i></span>`;
+    const voted = mode === 'vote' && votedNow(r, u);
+    const nm = nameOf(u);
+    return `<div class="seat${speaking === u ? ' now' : ''}${u === st.me ? ' me' : ''}${isOut(u) ? ' out' : ''}" data-seat="${u}"
+      style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%;--s:${(0.74 + depth * 0.26).toFixed(2)};z-index:${Math.round(depth * 50) + 1}">
+      <span class="av">${esc([...nm][0] || '?')}</span><span class="nm">${esc(nm)}</span>${voted ? '<span class="vc"></span>' : ''}${bub}</div>`;
+  }).join('');
+}
+
+// 내 표가 내 자리에서 고른 사람 자리로 날아간다
+function flyVote(to) {
+  const from = app.querySelector(`[data-seat="${st.me}"] .av`), dest = app.querySelector(`[data-seat="${to}"] .av`);
+  if (!from || !dest || !from.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const a = from.getBoundingClientRect(), b = dest.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'flycard';
+  el.style.left = `${a.left + a.width / 2 - 14}px`;
+  el.style.top = `${a.top + a.height / 2 - 19}px`;
+  document.body.appendChild(el);
+  const dx = b.left - a.left, dy = b.top - a.top;
+  el.animate([
+    { transform: 'translate(0,0) rotateX(0) rotateZ(0) scale(1)', opacity: 1 },
+    { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 60}px) rotateX(180deg) rotateZ(200deg) scale(1.5)`, opacity: 1, offset: 0.5 },
+    { transform: `translate(${dx}px, ${dy}px) rotateX(360deg) rotateZ(380deg) scale(.6)`, opacity: 0 }
+  ], { duration: 700, easing: 'cubic-bezier(.3,.7,.4,1)' }).onfinish = () => el.remove();
 }
 
 /* 설명 */
@@ -274,6 +334,7 @@ function clueHtml(r) {
   return `<section class="play">
     <div class="topline"><span>주제 <b>${esc(r.cat)}</b></span><span data-fill="round"></span></div>
     ${cardHtml()}
+    ${tableHtml(r, 'table')}
     <ol class="turns" data-fill="turns"></ol>
     ${mine ? `<div class="say">
       <input id="clue" maxlength="40" autocomplete="off" placeholder="제시어 설명 한마디">
@@ -308,6 +369,7 @@ function fillClue(r) {
   setFill('face', faceHtml(r));
   setFill('round', `${Math.min(r.rounds, Math.floor(r.turn / n) + 1)} / ${r.rounds} 바퀴`);
   setFill('turns', turnsHtml(r, true));
+  setFill('table', seatsHtml(r, 'clue'));
   setFill('host', amHost() ? `<button class="btn line" data-act="skip">${esc(nameOf(turnPlayer()))} 차례 넘기기</button>` : '');
 }
 
@@ -330,6 +392,7 @@ function voteHtml(r) {
   return `<section class="play">
     <div class="topline"><span>라이어 투표</span><span data-fill="count"></span></div>
     ${cardHtml()}
+    ${tableHtml(r, 'seats')}
     <div class="grid" data-fill="vote"></div>
     <h2 class="label">설명</h2>
     <ol class="turns" data-fill="turns"></ol>
@@ -350,6 +413,7 @@ function fillVote(r) {
   setFill('vote', r.order.filter(u => u !== st.me && !isOut(u)).map(u =>
     `<button class="pick${my === u ? ' on' : ''}" data-act="vote" data-u="${u}" ${can ? '' : 'disabled'}>${esc(nameOf(u))}</button>`).join(''));
   setFill('turns', turnsHtml(r, false));
+  setFill('seats', seatsHtml(r, 'vote'));
   setFill('host', amHost() ? `<button class="btn line" data-act="closevote">투표 마감</button>` : '');
 }
 
@@ -402,6 +466,10 @@ function fillResult(r) {
       <span class="dim">${from(u)}</span>
       <span class="n">${tally[u] || 0}</span></li>`).join('');
   setFill('res', `
+    <div class="reveal"><div class="inner">
+      <div class="back"></div>
+      <div class="face"><small>라이어</small><b>${esc(nameOf(x.liar))}</b></div>
+    </div></div>
     <div class="verdict ${liarWin ? 'liarc' : ''}">${liarWin ? '라이어 승리' : '시민 승리'}</div>
     <p class="sub">${esc(why)}</p>
     <dl class="facts">
@@ -431,6 +499,7 @@ app.addEventListener('click', async e => {
     if (a === 'clue') return await sendClue();
     if (a === 'vote') {
       const r = room();
+      if (votedNow(r, st.me) !== b.dataset.u) flyVote(b.dataset.u);
       return await C.updateDoc(R().ref('players', st.me), { vote: { g: r.g, t: b.dataset.u } });
     }
     if (a === 'guess') return await sendGuess();
