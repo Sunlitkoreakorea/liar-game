@@ -1,10 +1,11 @@
 import * as C from './core.js?v=1';
-import { WORDS } from './words.js?v=2';
+import { WORDS } from './words.js?v=3';
 import * as fx from './fx.js?v=5';
 import { app, esc, setUrl, toast, copyLink, setFill, onceIn, bindHold, barHtml, toggleFx, startShell } from './shell.js?v=5';
 
 const COL = 'liar', MIN = 3, MAX = 12;
 const CATS = Object.keys(WORDS);
+const nameOfWord = w => w.split('/')[0];
 const EVENTS = ['liar-start', 'liar-vote', 'liar-caught', 'liar-wrong', 'liar-kill', 'liar-escape'];
 
 const st = {
@@ -151,7 +152,7 @@ function faceHtml() {
   const s = mySecret();
   if (!s) return '<span class="dim">받는 중</span>';
   if (s.word === null) return `<span class="liar">라이어</span><small>주제 ${esc(s.cat)}</small>`;
-  return `<span class="word">${esc(s.word)}</span><small>주제 ${esc(s.cat)}</small>`;
+  return `<span class="word${s.word.length > 8 ? ' long' : ''}">${esc(s.word)}</span><small>주제 ${esc(s.cat)}</small>`;
 }
 
 /* 원형 테이블: 나는 앞쪽 가운데, 나머지는 둘레에 앉는다 */
@@ -462,7 +463,7 @@ async function start() {
   const ps = R().active();
   if (r.phase !== 'lobby' || ps.length < MIN) return;
   const cat = r.set.cat === '랜덤' || !WORDS[r.set.cat] ? C.pick(CATS) : r.set.cat;
-  const list = WORDS[cat];
+  const list = WORDS[cat].map(nameOfWord);
   const fresh = list.filter(w => !st.recent.includes(w));
   const word = C.pick(fresh.length ? fresh : list);
   st.recent = [word, ...st.recent].slice(0, 60);
@@ -530,7 +531,8 @@ async function finishGuess(w) {
   const r = room();
   if (r.phase !== 'guess') return;
   const h = await hidden();
-  const hit = w !== null && norm(w) === norm(h.word);
+  const same = (WORDS[h.cat] || []).find(x => nameOfWord(x) === h.word) || h.word;
+  const hit = w !== null && [h.word, ...same.split('/')].some(x => norm(x) === norm(w));
   await C.updateDoc(R().ref(), {
     phase: 'result',
     res: { liar: h.liar, word: h.word, fool: h.fool, pick: h.liar, tie: false, guess: w, win: hit ? 'liar' : 'citizen' }
