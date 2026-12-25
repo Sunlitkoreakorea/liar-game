@@ -5,6 +5,9 @@ import { app, esc, setUrl, toast, copyLink, setFill, onceIn, bindHold, barHtml, 
 
 const COL = 'liar', MIN = 3, MAX = 12;
 const CATS = Object.keys(WORDS);
+const TRIES = 3, GOALS = [0, 5, 10, 15];
+// 승점: 라이어가 안 잡히면 3, 잡혔지만 제시어를 맞히면 2. 시민이 이기면 1점씩, 라이어를 찍은 사람은 1점 더
+const PT = { hide: 3, escape: 2, win: 1, hit: 1 };
 const nameOfWord = w => w.split('/')[0];
 const V3_KEY = 'liar-3d';
 const EVENTS = ['liar-start', 'liar-vote', 'liar-caught', 'liar-wrong', 'liar-kill', 'liar-escape'];
@@ -22,8 +25,9 @@ const shell = startShell({
   hero: `<div class="hero"><h1>라이어<br>게임</h1>
     <div class="deck" aria-hidden="true"><i></i><i></i><i class="r"></i></div></div>`,
   init: () => ({
-    set: { cat: '랜덤', mode: 'normal', rounds: 1 },
-    order: [], turn: 0, rounds: 1, clues: [], cat: '', caught: null, votes: {}, res: null
+    set: { cat: '랜덤', mode: 'normal', rounds: 1, tries: 3, goal: 0 },
+    order: [], turn: 0, rounds: 1, clues: [], cat: '', caught: null, votes: {}, res: null,
+    try: 1, tries: 3, misses: [], scores: {}
   }),
   signedIn: u => { st.me = u; },
   enter,
@@ -114,17 +118,27 @@ function lobbyHtml() {
     <div class="foot" data-fill="start"></div>`);
 }
 
+const triesOf = s => s.tries || TRIES;
+const goalOf = s => s.goal || 0;
+const scoreOf = (r, u) => (r.scores && r.scores[u]) || 0;
+
 // 방 설정. 모두에게 똑같이 보이고 방장만 누를 수 있다
 function setHtml(s, can) {
   const off = can ? '' : 'disabled';
   const opt = (k, v, label, on) => `<button class="opt${on ? ' on' : ''}" data-act="set" data-k="${k}" data-v="${esc(v)}" ${off}>${esc(label)}</button>`;
+  const step = (k, label, v, hi) => `<div><h2 class="label">${label}</h2><div class="stepper">
+      <button data-act="step" data-k="${k}" data-d="-1" data-hi="${hi}" ${v <= 1 ? 'disabled' : off} aria-label="${label} 줄이기">−</button><b>${v}</b><button data-act="step" data-k="${k}" data-d="1" data-hi="${hi}" ${v >= hi ? 'disabled' : off} aria-label="${label} 늘리기">+</button></div></div>`;
   return `<div class="${can ? '' : 'locked'}">
     <div class="setting"><h2 class="label">주제</h2><div class="opts">
       ${['랜덤', ...CATS].map(c => opt('cat', c, c, s.cat === c)).join('')}</div></div>
     <div class="setting"><h2 class="label">모드</h2><div class="opts">
       ${opt('mode', 'normal', '일반', s.mode === 'normal')}${opt('mode', 'fool', '바보', s.mode === 'fool')}</div></div>
-    <div class="setting"><h2 class="label">설명 바퀴 수</h2>
-      <div class="stepper"><button data-act="rounds" data-d="-1" ${s.rounds <= 1 ? 'disabled' : off}>−</button><b>${s.rounds}</b><button data-act="rounds" data-d="1" ${s.rounds >= 3 ? 'disabled' : off}>+</button></div></div>
+    <div class="setting pair">
+      ${step('rounds', '설명 바퀴 수', s.rounds, 3)}
+      ${step('tries', '투표 기회', triesOf(s), 5)}</div>
+    <div class="setting"><h2 class="label">승점제</h2><div class="opts">
+      ${GOALS.map(g => opt('goal', g, g ? `${g}점` : '끔', goalOf(s) === g)).join('')}</div>
+      ${goalOf(s) ? `<p class="pts">안 잡힌 라이어 ${PT.hide}, 잡혀도 제시어를 맞힌 라이어 ${PT.escape}, 이긴 시민 ${PT.win}, 그중 라이어를 찍은 사람 ${PT.win + PT.hit}</p>` : ''}</div>
   </div>`;
 }
 
@@ -135,6 +149,7 @@ function fillLobby(r) {
       <span class="nm">${esc(nameOf(u))}</span>
       ${u === r.host ? '<span class="tag">방장</span>' : ''}
       ${u === st.me ? '<span class="tag dim">나</span>' : ''}
+      ${goalOf(r.set) ? `<span class="pt">${scoreOf(r, u)}점</span>` : ''}
       ${amHost() && u !== st.me ? `<button class="kick" data-act="kick" data-u="${u}" aria-label="내보내기">×</button>` : ''}
     </li>`).join(''));
   const s = r.set, host = amHost();
@@ -197,7 +212,7 @@ async function mountTable() {
 
 function feedTable(r) {
   if (!T3 || !r || !app.querySelector('.has3d')) return;
-  const clue = r.phase === 'clue', c = clue && r.clues.length ? r.clues[r.clues.length - 1] : null;
+  const c = lastClue(r);
   T3.update({
     topic: r.cat,
     people: r.order.map(u => ({ u, name: nameOf(u), me: u === st.me, out: !!isOut(u), voted: r.phase === 'vote' && !!votedNow(r, u) })),
@@ -209,7 +224,7 @@ function feedTable(r) {
 function seatsHtml(r, mode) {
   const n = r.order.length;
   const me = Math.max(0, r.order.indexOf(st.me));
-  const last = mode === 'clue' && r.clues.length ? r.clues[r.clues.length - 1] : null;
+  const last = lastClue(r);
   const speaking = mode === 'clue' ? turnPlayer() : null;
   return r.order.map((u, i) => {
     const a = Math.PI / 2 + ((i - me) / n) * Math.PI * 2;
@@ -251,6 +266,18 @@ function flyVote(to) {
 }
 
 /* 설명 */
+
+const tryOf = r => r.try || 1;
+const missed = r => r.misses || [];
+const cleared = (r, u) => missed(r).some(m => m.pick === u);   // 지목됐지만 시민으로 밝혀진 사람
+const chance = r => (r.tries > 1 ? `투표 기회 ${tryOf(r)} / ${r.tries}` : '');
+
+// 방금 한 말. 투표가 빗나가 다시 돌 때는 새로 시작한다
+function lastClue(r) {
+  if (r.phase !== 'clue' || !r.clues.length) return null;
+  if (tryOf(r) > 1 && r.turn === (r.rounds - 1) * r.order.length) return null;
+  return r.clues[r.clues.length - 1];
+}
 
 // 모두 말했지만 마지막 말을 읽는 중
 const allSaid = r => r.phase === 'clue' && r.turn >= r.order.length * r.rounds;
@@ -299,7 +326,7 @@ function turnsHtml(r, live) {
 function fillClue(r) {
   const n = r.order.length;
   setFill('face', faceHtml());
-  setFill('round', `${Math.min(r.rounds, Math.floor(r.turn / n) + 1)} / ${r.rounds} 바퀴`);
+  setFill('round', tryOf(r) > 1 ? chance(r) : `${Math.min(r.rounds, Math.floor(r.turn / n) + 1)} / ${r.rounds} 바퀴`);
   setFill('turns', turnsHtml(r, true));
   setFill('seats', seatsHtml(r, 'clue'));
   setFill('host', !amHost() ? '' : allSaid(r) ? '<button class="btn line" data-act="tovote">투표 시작</button>'
@@ -323,7 +350,7 @@ async function sendClue() {
 
 function voteHtml(r) {
   return cols('play', `
-    <div class="topline"><span>라이어 투표</span><span data-fill="count"></span></div>
+    <div class="topline"><span>라이어 투표${r.tries > 1 ? ` <b>${tryOf(r)} / ${r.tries}</b>` : ''}</span><span data-fill="count"></span></div>
     ${cardHtml()}
     ${tableHtml(r)}
     <div class="grid" data-fill="vote"></div>
@@ -333,7 +360,7 @@ function voteHtml(r) {
 }
 
 const voters = r => r.order.filter(u => !isOut(u));
-function votedNow(r, u) { const v = P()[u] && P()[u].vote; return v && v.g === r.g ? v.t : null; }
+function votedNow(r, u) { const v = P()[u] && P()[u].vote; return v && v.g === r.g && (v.n || 1) === tryOf(r) ? v.t : null; }
 
 function fillVote(r) {
   const vs = voters(r);
@@ -342,7 +369,7 @@ function fillVote(r) {
   const my = votedNow(r, st.me);
   const can = inGame() && !isOut(st.me);
   setFill('vote', r.order.filter(u => u !== st.me && !isOut(u)).map(u =>
-    `<button class="pick${my === u ? ' on' : ''}" data-act="vote" data-u="${u}" ${can ? '' : 'disabled'}>${esc(nameOf(u))}</button>`).join(''));
+    `<button class="pick${my === u ? ' on' : ''}" data-act="vote" data-u="${u}" ${can && !cleared(r, u) ? '' : 'disabled'}>${esc(nameOf(u))}${cleared(r, u) ? ' <small>시민</small>' : ''}</button>`).join(''));
   setFill('turns', turnsHtml(r, false));
   setFill('seats', seatsHtml(r, 'vote'));
   setFill('host', amHost() ? '<button class="btn line" data-act="closevote">투표 마감</button>' : '');
@@ -382,11 +409,17 @@ function scenes(r) {
   const from = L && L.code === st.code && (L.g === r.g || L.phase === 'lobby') ? L.phase : null;
   st.last = { code: st.code, g: r.g, phase: r.phase };
   if (!from || from === r.phase) return;
-  const x = r.res, seed = `${st.code}:${r.g}`;
+  const x = r.res, seed = `${st.code}:${r.g}${tryOf(r) > 1 ? ':' + tryOf(r) : ''}`;
   const play = (ev, title, sub) => fx.play({ ev, seed, title, sub, line: ev });
   if (from === 'lobby' && r.phase === 'clue') return play('liar-start', r.cat, '주제');
   if (from === 'clue' && r.phase === 'vote') return play('liar-vote', '투표');
   if (from === 'vote' && r.phase === 'guess') return play('liar-caught', nameOf(r.caught), '라이어');
+  if (from === 'vote' && r.phase === 'clue') {
+    const m = missed(r)[missed(r).length - 1], left = `남은 기회 ${r.tries - tryOf(r) + 1}`;
+    if (m && m.pick) return play('liar-wrong', nameOf(m.pick), `시민이었습니다. ${left}`);
+    toast(`${m && m.tie ? '동점' : '투표 없음'}. ${left}`);
+    return fx.voice('liar-none');
+  }
   if (r.phase !== 'result' || !x) return;
   if (from === 'vote') return x.pick ? play('liar-wrong', nameOf(x.pick), '시민이었습니다') : fx.voice('liar-none');
   if (from === 'guess') {
@@ -409,9 +442,10 @@ function fillResult(r) {
   if (!x) return;
   const liarWin = x.win === 'liar';
   const guessed = x.guess !== undefined && x.pick === x.liar;
-  const why = guessed
+  const ms = missed(r), miss = m => (m.pick ? `${nameOf(m.pick)}, 시민` : m.tie ? '동점' : '투표 없음');
+  const why = x.left ? '라이어가 나감' : guessed
     ? (x.guess === null ? '답을 내지 못함' : (liarWin ? '제시어를 맞힘' : '제시어를 틀림'))
-    : (x.pick ? `${nameOf(x.pick)} 지목` : (x.tie ? '동점' : '투표 없음'));
+    : ms.length > 1 ? `투표 ${ms.length}번 모두 빗나감` : (x.pick ? `${nameOf(x.pick)} 지목` : (x.tie ? '동점' : '투표 없음'));
   const votes = r.votes || {};
   const tally = {};
   Object.values(votes).forEach(t => { tally[t] = (tally[t] || 0) + 1; });
@@ -427,18 +461,26 @@ function fillResult(r) {
     </div></div>
     <div class="verdict ${liarWin ? 'liarc' : ''}">${liarWin ? '라이어 승리' : '시민 승리'}</div>
     <p class="sub">${esc(why)}</p>
+    ${x.final ? `<div class="champ"><small>우승</small><b>${x.final.map(u => esc(nameOf(u))).join(', ')}</b></div>` : ''}
     <dl class="facts">
       <dt>라이어</dt><dd>${esc(nameOf(x.liar))}</dd>
       <dt>제시어</dt><dd>${esc(x.word)}</dd>
       ${x.fool ? `<dt>라이어 단어</dt><dd>${esc(x.fool)}</dd>` : ''}
       ${guessed ? `<dt>라이어의 답</dt><dd>${x.guess === null ? '없음' : esc(x.guess)}</dd>` : ''}
+      ${r.tries > 1 ? ms.map((m, i) => `<dt>투표 ${i + 1}</dt><dd>${esc(miss(m))}</dd>`).join('') : ''}
     </dl>`);
-  setFill('resside', `
-    <h2 class="label">투표</h2>
+  const champ = x.final || [];
+  setFill('resside', `${x.gain ? `
+    <h2 class="label">승점 <span>${x.goal}점까지</span></h2>
+    <ul class="tally score">${r.order.filter(u => !isOut(u) || scoreOf(r, u)).sort((a, b) => scoreOf(r, b) - scoreOf(r, a)).map(u => `<li>
+      <span class="nm">${esc(nameOf(u))}${champ.includes(u) ? ' <b class="red">우승</b>' : ''}</span>
+      <span class="dim">${x.gain[u] ? `+${x.gain[u]}` : ''}</span>
+      <span class="n">${scoreOf(r, u)}</span></li>`).join('')}</ul>` : ''}
+    <h2 class="label">${ms.length && r.tries > 1 ? '마지막 투표' : '투표'}</h2>
     <ul class="tally">${rows}</ul>
     <h2 class="label">설명</h2>
     <ol class="turns">${turnsHtml(r, false)}</ol>`);
-  setFill('host', amHost() ? '<button class="btn" data-act="lobby">다음 판</button>' : '<p class="dim center">대기 중</p>');
+  setFill('host', amHost() ? '<button class="btn" data-act="lobby">' + (x.final ? '새로 시작' : '다음 판') + '</button>' : '<p class="dim center">대기 중</p>');
 }
 
 /* ---------- 버튼 ---------- */
@@ -457,17 +499,24 @@ app.addEventListener('click', async e => {
       const r = room();
       if (r.phase !== 'vote') return;
       if (votedNow(r, st.me) !== b.dataset.u) flyVote(b.dataset.u);
-      return await C.updateDoc(R().ref('players', st.me), { vote: { g: r.g, t: b.dataset.u } });
+      return await C.updateDoc(R().ref('players', st.me), { vote: { g: r.g, n: tryOf(r), t: b.dataset.u } });
     }
     if (!amHost()) return;
     const r = room();
     if (a === 'kick') return await R().kick(b.dataset.u);
+    if (a === 'set' && b.dataset.k === 'goal') {
+      const g = Number(b.dataset.v);
+      return await C.updateDoc(R().ref(), { 'set.goal': g, ...(g ? {} : { scores: {} }) });
+    }
     if (a === 'set') return await C.updateDoc(R().ref(), { ['set.' + b.dataset.k]: b.dataset.v });
-    if (a === 'rounds') return await C.updateDoc(R().ref(), { 'set.rounds': Math.max(1, Math.min(3, r.set.rounds + Number(b.dataset.d))) });
+    if (a === 'step') {
+      const k = b.dataset.k, v = k === 'tries' ? triesOf(r.set) : r.set.rounds;
+      return await C.updateDoc(R().ref(), { ['set.' + k]: Math.max(1, Math.min(Number(b.dataset.hi), v + Number(b.dataset.d))) });
+    }
     if (a === 'start') return await start();
-    if (a === 'tovote' && allSaid(r)) return await toVote(r.g);
+    if (a === 'tovote' && allSaid(r)) return await toVote(r.g, r.turn);
     if (a === 'skip' && r.phase === 'clue' && turnPlayer()) return once(`c${r.g}:${r.turn}`, () => advance(turnPlayer(), null));
-    if (a === 'closevote' && r.phase === 'vote') return once(`v${r.g}`, closeVote);
+    if (a === 'closevote' && r.phase === 'vote') return once(`v${r.g}:${tryOf(r)}`, closeVote);
     if (a === 'noguess' && r.phase === 'guess' && confirm('답 없이 끝낼까요?')) return once(`g${r.g}`, () => finishGuess(null));
     if (a === 'lobby') return await toLobby();
   } catch (err) { toast(C.errText(err)); }
@@ -497,7 +546,7 @@ function direct(r) {
   const ps = P();
   if (allSaid(r)) {
     const c = r.clues[r.clues.length - 1];
-    once(`w${r.g}`, () => { setTimeout(() => toVote(r.g).catch(e => { st.done.delete(`w${r.g}`); toast(C.errText(e)); }), c && c.t !== null ? READ + c.t.length * 60 : 800); });
+    once(`w${r.g}:${r.turn}`, () => { setTimeout(() => toVote(r.g, r.turn).catch(e => { st.done.delete(`w${r.g}:${r.turn}`); toast(C.errText(e)); }), c && c.t !== null ? READ + c.t.length * 60 : 800); });
   } else if (r.phase === 'clue') {
     const u = turnPlayer();
     const c = ps[u] && ps[u].clue;
@@ -505,7 +554,7 @@ function direct(r) {
     else if (isOut(u)) once(`c${r.g}:${r.turn}`, () => advance(u, null));
   } else if (r.phase === 'vote') {
     const vs = voters(r);
-    if (vs.length && vs.every(u => votedNow(r, u))) once(`v${r.g}`, closeVote);
+    if (vs.length && vs.every(u => votedNow(r, u))) once(`v${r.g}:${tryOf(r)}`, closeVote);
   } else if (r.phase === 'guess') {
     const p = ps[r.caught];
     if (p && p.guess && p.guess.g === r.g) once(`g${r.g}`, () => finishGuess(p.guess.w));
@@ -530,7 +579,9 @@ async function start() {
   for (const u of ps) b.set(R().ref('secret', u), { g, cat, word: u === liar ? fool : word });
   b.update(R().ref(), {
     g, phase: 'clue', order: C.shuffle(ps), turn: 0, rounds: r.set.rounds,
-    clues: [], cat, caught: null, votes: {}, res: null
+    clues: [], cat, caught: null, votes: {}, res: null,
+    // 마지막 투표에도 후보가 둘은 남게 한다
+    try: 1, tries: Math.min(triesOf(r.set), ps.length - 1), misses: []
   });
   st.hidden = { g, liar, word, fool, cat };
   await b.commit();
@@ -545,9 +596,9 @@ async function advance(u, t) {
 
 // 마지막 사람의 말을 읽을 시간을 준 뒤 투표로
 const READ = 4500;
-async function toVote(g) {
+async function toVote(g, turn) {
   const r = room();
-  if (!r || r.g !== g || !allSaid(r) || !amHost()) return;
+  if (!r || r.g !== g || r.turn !== turn || !allSaid(r) || !amHost()) return;
   await C.updateDoc(R().ref(), { phase: 'vote' });
 }
 
@@ -563,14 +614,31 @@ async function closeVote() {
   const max = Math.max(0, ...Object.values(tally));
   const top = Object.keys(tally).filter(u => tally[u] === max);
   const pick = max > 0 && top.length === 1 ? top[0] : null;
-  if (pick === h.liar && !isOut(h.liar)) {
-    await C.updateDoc(R().ref(), { phase: 'guess', caught: h.liar, votes });
-  } else {
-    await C.updateDoc(R().ref(), {
-      phase: 'result', votes,
-      res: { liar: h.liar, word: h.word, fool: h.fool, pick, tie: max > 0 && top.length > 1, win: pick === h.liar ? 'citizen' : 'liar' }
-    });
+  if (pick === h.liar && !isOut(h.liar)) return await C.updateDoc(R().ref(), { phase: 'guess', caught: h.liar, votes });
+  const tie = max > 0 && top.length > 1;
+  if (isOut(h.liar)) return await C.updateDoc(R().ref(), { votes, ...finish(r, h, votes, { pick, tie, left: true, win: 'citizen' }) });
+  const misses = [...missed(r), { pick, tie }];
+  if (tryOf(r) < (r.tries || 1)) {
+    // 기회가 남았으면 한 바퀴 더 말하고 다시 투표
+    return await C.updateDoc(R().ref(), { phase: 'clue', try: tryOf(r) + 1, rounds: r.rounds + 1, misses, votes: {} });
   }
+  await C.updateDoc(R().ref(), { votes, misses, ...finish(r, h, votes, { pick, tie, win: 'liar' }) });
+}
+
+// 판을 끝내며 승점을 더한다
+function finish(r, h, votes, res) {
+  const out = { liar: h.liar, word: h.word, fool: h.fool, ...res };
+  const goal = goalOf(r.set);
+  if (!goal) return { phase: 'result', res: out };
+  const gain = {};
+  if (res.win === 'liar') gain[h.liar] = res.pick === h.liar ? PT.escape : PT.hide;
+  else voters(r).filter(u => u !== h.liar).forEach(u => { gain[u] = PT.win + (votes[u] === h.liar ? PT.hit : 0); });
+  const scores = { ...(r.scores || {}) };
+  Object.entries(gain).forEach(([u, n]) => { scores[u] = (scores[u] || 0) + n; });
+  const max = Math.max(0, ...Object.values(scores));
+  Object.assign(out, { gain, goal });
+  if (max >= goal) out.final = Object.keys(scores).filter(u => scores[u] === max);
+  return { phase: 'result', res: out, scores };
 }
 
 async function sendGuess() {
@@ -594,15 +662,14 @@ async function finishGuess(w) {
   const h = await hidden();
   const same = (WORDS[h.cat] || []).find(x => nameOfWord(x) === h.word) || h.word;
   const hit = w !== null && [h.word, ...same.split('/')].some(x => norm(x) === norm(w));
-  await C.updateDoc(R().ref(), {
-    phase: 'result',
-    res: { liar: h.liar, word: h.word, fool: h.fool, pick: h.liar, tie: false, guess: w, win: hit ? 'liar' : 'citizen' }
-  });
+  await C.updateDoc(R().ref(), finish(r, h, r.votes || {}, { pick: h.liar, tie: false, guess: w, win: hit ? 'liar' : 'citizen' }));
 }
 
 async function toLobby() {
   const b = C.writeBatch(C.db);
   Object.entries(P()).forEach(([u, p]) => { if (p.out) b.delete(R().ref('players', u)); });
-  b.update(R().ref(), { phase: 'lobby' });
+  // 우승자가 나왔으면 점수를 처음부터
+  const x = room().res;
+  b.update(R().ref(), { phase: 'lobby', ...(x && x.final ? { scores: {} } : {}) });
   await b.commit();
 }
