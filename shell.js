@@ -1,6 +1,6 @@
-// 라이어 게임과 마피아가 같이 쓰는 화면 틀: 첫 화면, 방 만들기와 입장, 초대 링크, 알림, 카드 누르기, 소리와 연출 버튼.
+// 라이어 게임과 마피아가 같이 쓰는 화면 틀: 첫 화면, 방 만들기와 입장, 초대 링크, 알림, 카드 누르기, 설정.
 import * as C from './core.js?v=1';
-import { fx } from './fx.js?v=6';
+import { fx } from './fx.js?v=7';
 
 export const app = document.getElementById('app');
 export const { esc } = C;
@@ -79,26 +79,60 @@ export function bindHold(tilt = 16) {
 
 /* 위 줄 */
 
-const chip = (act, label, on) => `<button class="chip ghost${on ? ' on' : ''}" data-act="${act}" aria-pressed="${on}">${label}</button>`;
-
-export function barHtml(brand, code, extra = '') {
+export function barHtml(brand, code) {
   return `<header class="bar">
     <span class="brand">${brand}</span>
-    ${extra}${chip('sound', '소리', fx.sound())}${chip('scene', '연출', fx.scenes())}
+    <button class="chip ghost" data-act="settings">설정</button>
     <button class="chip" data-act="copy" title="초대 링크 복사">${esc(code)}</button>
     <button class="chip ghost" data-act="leave">나가기</button>
   </header>`;
 }
-export const chipHtml = chip;
 
-// 소리, 연출 버튼이면 처리하고 true
-export function toggleFx(a, b) {
-  if (a !== 'sound' && a !== 'scene') return false;
-  const on = fx.toggle(a);
-  b.classList.toggle('on', on);
-  b.setAttribute('aria-pressed', on);
-  return true;
+/* 설정. 이 기기에만 적용된다 */
+
+let sheet = null;
+export function closeSettings() { if (sheet) { sheet.remove(); sheet = null; } }
+
+// more: 그 게임에만 있는 스위치 [{ key, label, on(), flip() }], room: 방 설정 화면(HTML)
+export function openSettings(more = [], room = '') {
+  closeSettings();
+  const sw = (k, label, on) => `<div class="row"><span>${label}</span><button class="switch${on ? ' on' : ''}" data-s="${k}" role="switch" aria-checked="${on}" aria-label="${label}"><i></i></button></div>`;
+  const vol = (k, label) => `<label class="row"><span>${label}</span><input type="range" min="0" max="100" step="5" value="${fx.vol(k)}" data-v="${k}"></label>`;
+  sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  sheet.innerHTML = `<div class="panel" role="dialog" aria-label="설정">
+    <div class="sheet-h"><h2>설정</h2><button class="chip" data-s="close">닫기</button></div>
+    <div class="rows">
+      ${sw('sound', '소리', fx.sound())}
+      ${vol('music', '배경 음악')}
+      ${vol('sfx', '효과음')}
+      ${vol('voice', '진행자 목소리')}
+      <div class="row"><span data-song></span><button class="chip" data-s="next">다음 곡</button></div>
+      ${sw('scene', '연출 영상', fx.scenes())}
+      ${more.map(m => sw(m.key, m.label, m.on())).join('')}
+    </div>
+    ${room ? `<h2 class="label">방 설정</h2>${room}` : ''}
+  </div>`;
+  const song = () => { if (sheet) sheet.querySelector('[data-song]').textContent = fx.song() || '음악 멈춤'; };
+  song();
+  fx.onSong(song);
+  sheet.addEventListener('input', e => { if (e.target.dataset.v) fx.setVol(e.target.dataset.v, Number(e.target.value)); });
+  sheet.addEventListener('click', e => {
+    if (e.target === sheet) return closeSettings();
+    const b = e.target.closest('[data-s]');
+    if (!b) return;
+    const k = b.dataset.s;
+    if (k === 'close') return closeSettings();
+    if (k === 'next') return fx.nextSong();
+    const m = more.find(x => x.key === k);
+    const on = m ? m.flip() : fx.toggle(k);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on);
+  });
+  document.body.appendChild(sheet);
+  sheet.querySelector('[data-s="close"]').focus();
 }
+addEventListener('keydown', e => { if (e.key === 'Escape') closeSettings(); });
 
 /* 첫 화면과 입장 */
 
@@ -121,7 +155,7 @@ export function startShell(game) {
         </div>
         <button class="btn line" data-act="create">방 만들기</button>
         <p class="err" id="err">${esc(err)}</p>
-        <a class="credit" href="credits.html">음악 Kevin MacLeod, CC BY 4.0</a>
+        <a class="credit" href="credits.html">음악 Blue Dot Sessions, CC BY-NC 4.0</a>
       </section>`;
     const nameIn = document.getElementById('name'), codeIn = document.getElementById('code');
     codeIn.addEventListener('input', () => {

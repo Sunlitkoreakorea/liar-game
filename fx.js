@@ -2,11 +2,16 @@
 // 영상은 소리 없이 재생하고, 소리는 Web Audio로 따로 낸다(휴대폰에서도 첫 탭 뒤엔 언제든 나게).
 
 const HIT = {"liar-start":{"hit":18,"styles":[2],"n":1},"liar-vote":{"hit":66,"styles":[0],"n":1},"liar-caught":{"hit":30,"styles":[0,1,2],"n":3},"liar-wrong":{"hit":36,"styles":[0,1,2],"n":3},"liar-kill":{"hit":30,"styles":[0,1,2],"n":3},"liar-escape":{"hit":40,"styles":[0,1,2],"n":3},"mafia-start":{"hit":30,"styles":[2],"n":1},"mafia-night":{"hit":22,"styles":[2],"n":1},"mafia-calm":{"hit":28,"styles":[2],"n":1},"mafia-killed":{"hit":24,"styles":[0,1,2],"n":3},"mafia-exec":{"hit":40,"styles":[0,1,2],"n":3},"mafia-mwin":{"hit":20,"styles":[0,1,2],"n":3},"mafia-cwin":{"hit":20,"styles":[0,1,2],"n":3},"mafia-clown":{"hit":16,"styles":[0,1,2],"n":3}};
-const SETS = {'liar': ['george-street-shuffle', 'sidewalk-shade', 'spy-glass', 'kool-kats', 'no-good-layabout']};
+// [파일, 곡 이름]
+const SETS = {'liar': [['tower-of-mirrors', 'Tower of Mirrors'], ['spot-peter', 'Spot Peter'], ['velvet-ladder', 'Velvet Ladder'], ['le-marais', 'Le Marais'], ['grey-grey-joe', 'Grey Grey Joe'], ['via-verre', 'Via Verre']]};
 const base = new URL('./fx/', import.meta.url).href;
 const get = k => localStorage.getItem(k) !== 'off';
 
-let ctx = null, master = null, musicGain = null;
+let ctx = null, master = null, musicGain = null, sfxGain = null, voiceGain = null;
+let ducked = false, onSong = null;
+// 음량은 0에서 100까지, 기기마다 기억한다
+const vol = k => { const v = Number(localStorage.getItem('pfx-vol-' + k) ?? 100); return v >= 0 && v <= 100 ? v : 100; };
+const musicOn = () => fx.sound() && vol('music') > 0;
 const buffers = new Map(), blobs = new Map();
 let music = null, musicName = null;
 const queue = [];
@@ -28,12 +33,29 @@ export const fx = {
   play,
   voice,
   bgm,
+  vol,
+  setVol(k, v) { localStorage.setItem('pfx-vol-' + k, v); applyVol(); },
+  song: () => (music && music.on && musicOn() ? deck(music.on).list[deck(music.on).i][1] : ''),
+  nextSong: () => { if (music && music.on) nextSong(); },
+  onSong(fn) { onSong = fn; },
   pick
 };
 
 function applyMute() {
   if (master) master.gain.value = fx.sound() ? 1 : 0;
-  if (music && !fx.sound()) music.el.pause();
+  applyVol();
+}
+
+function applyVol() {
+  if (!ctx) return;
+  sfxGain.gain.value = vol('sfx') / 100;
+  voiceGain.gain.value = vol('voice') / 100;
+  duck(ducked);
+  if (music && music.on) {
+    if (!musicOn()) music.el.pause();
+    else if (music.el.paused) music.el.play().catch(() => {});
+  }
+  if (onSong) onSong();
 }
 
 // 오디오는 하나만 만든다. 휴대폰은 첫 탭 전엔 멈춰 있다가 첫 탭에 깨어난다.
@@ -43,7 +65,9 @@ function ensureCtx() {
   if (!AC) return null;
   ctx = new AC();
   master = ctx.createGain(); master.connect(ctx.destination);
-  musicGain = ctx.createGain(); musicGain.gain.value = 0.55; musicGain.connect(master);
+  musicGain = ctx.createGain(); musicGain.connect(master);
+  sfxGain = ctx.createGain(); sfxGain.connect(master);
+  voiceGain = ctx.createGain(); voiceGain.connect(master);
   applyMute();
   return ctx;
 }
@@ -53,7 +77,7 @@ function unlock() {
   if (ctx.state === 'suspended') ctx.resume();
   const m = musicEl();
   if (musicName && !m.on) turnMusic();
-  else if (m.on && m.el.paused && fx.sound()) m.el.play().catch(() => {});
+  else if (m.on && m.el.paused && musicOn()) m.el.play().catch(() => {});
 }
 addEventListener('pointerdown', unlock, { capture: true });
 addEventListener('keydown', unlock, { capture: true });
@@ -99,17 +123,17 @@ function preload(events) {
   });
 }
 
-function playBuf(buf, when = 0, gain = 1) {
+function playBuf(buf, when = 0, gain = 1, out = sfxGain) {
   if (!ctx || !buf) return null;
   const s = ctx.createBufferSource(); s.buffer = buf;
   const g = ctx.createGain(); g.gain.value = gain;
-  s.connect(g); g.connect(master);
+  s.connect(g); g.connect(out);
   s.start(ctx.currentTime + when);
   return s;
 }
 
 export async function voice(line, delay = 0) {
-  try { const b = await audio(`voice/${line}.mp3`); playBuf(b, delay, 1); } catch {}
+  try { const b = await audio(`voice/${line}.mp3`); playBuf(b, delay, 1, voiceGain); } catch {}
 }
 
 // 배경 음악: 곡을 섞어 차례로 튼다. 길어서 통째로 풀지 않고 <audio>로 흘려 듣는다.
@@ -137,7 +161,7 @@ function musicEl() {
   if (!musicName) { el.src = songUrl(Object.keys(SETS)[0]); el.play().then(() => { if (!music.on) el.pause(); }).catch(() => {}); }
   return music;
 }
-const songUrl = name => { const d = deck(name); return `${base}bgm/${d.list[d.i]}.mp3`; };
+const songUrl = name => { const d = deck(name); return `${base}bgm/${d.list[d.i][0]}.mp3`; };
 
 function nextSong() {
   if (!music.on) return;
@@ -149,7 +173,8 @@ function startSong() {
   const { el, g, on } = music, d = deck(on), url = songUrl(on);
   if (el.src !== url) el.src = url;
   if (Math.abs(el.currentTime - d.t) > 0.5) el.currentTime = d.t;
-  if (fx.sound()) el.play().catch(() => {});
+  if (musicOn()) el.play().catch(() => {});
+  if (onSong) onSong();
   g.gain.cancelScheduledValues(ctx.currentTime);
   g.gain.setTargetAtTime(1, ctx.currentTime, 0.5);
 }
@@ -168,7 +193,7 @@ function turnMusic() {
     if (my !== turn) return;
     if (m.on) deck(m.on).t = m.el.currentTime;
     m.on = musicName;
-    if (m.on) startSong(); else m.el.pause();
+    if (m.on) startSong(); else { m.el.pause(); if (onSong) onSong(); }
   };
   if (!m.on) return go();
   m.g.gain.cancelScheduledValues(ctx.currentTime);
@@ -177,8 +202,9 @@ function turnMusic() {
 }
 
 function duck(on) {
+  ducked = on;
   if (!ctx || !musicGain) return;
-  musicGain.gain.setTargetAtTime(on ? 0.12 : 0.55, ctx.currentTime, on ? 0.08 : 0.6);
+  musicGain.gain.setTargetAtTime((on ? 0.12 : 0.55) * vol('music') / 100, ctx.currentTime, on ? 0.08 : 0.3);
 }
 
 // item: { ev, seed, title, sub, line, after }
@@ -230,7 +256,7 @@ async function next() {
   el.classList.add('in');
   setTimeout(() => el.classList.add('hit'), hit * 1000);
   try { const b = await audio(`sfx/${item.ev}.mp3`); if (!done) srcs.push(playBuf(b, 0, 0.9)); } catch {}
-  if (item.line) audio(`voice/${item.line}.mp3`).then(b => { if (!done) srcs.push(playBuf(b, Math.max(0, hit - 0.15), 1)); }).catch(() => {});
+  if (item.line) audio(`voice/${item.line}.mp3`).then(b => { if (!done) srcs.push(playBuf(b, Math.max(0, hit - 0.15), 1, voiceGain)); }).catch(() => {});
   if (item.after) voice(item.after, 3.4);
   timer = setTimeout(end, url ? 4500 : 2600);
 }

@@ -1,7 +1,7 @@
 import * as C from './core.js?v=1';
 import { WORDS } from './words.js?v=3';
-import * as fx from './fx.js?v=6';
-import { app, esc, setUrl, toast, copyLink, setFill, onceIn, bindHold, barHtml, toggleFx, startShell } from './shell.js?v=6';
+import * as fx from './fx.js?v=7';
+import { app, esc, setUrl, toast, copyLink, setFill, onceIn, bindHold, barHtml, openSettings, startShell } from './shell.js?v=7';
 
 const COL = 'liar', MIN = 3, MAX = 12;
 const CATS = Object.keys(WORDS);
@@ -110,6 +110,20 @@ function lobbyHtml() {
     <div class="foot" data-fill="start"></div>`);
 }
 
+// 방 설정. 모두에게 똑같이 보이고 방장만 누를 수 있다
+function setHtml(s, can) {
+  const off = can ? '' : 'disabled';
+  const opt = (k, v, label, on) => `<button class="opt${on ? ' on' : ''}" data-act="set" data-k="${k}" data-v="${esc(v)}" ${off}>${esc(label)}</button>`;
+  return `<div class="${can ? '' : 'locked'}">
+    <div class="setting"><h2 class="label">주제</h2><div class="opts">
+      ${['랜덤', ...CATS].map(c => opt('cat', c, c, s.cat === c)).join('')}</div></div>
+    <div class="setting"><h2 class="label">모드</h2><div class="opts">
+      ${opt('mode', 'normal', '일반', s.mode === 'normal')}${opt('mode', 'fool', '바보', s.mode === 'fool')}</div></div>
+    <div class="setting"><h2 class="label">설명 바퀴 수</h2>
+      <div class="stepper"><button data-act="rounds" data-d="-1" ${s.rounds <= 1 ? 'disabled' : off}>−</button><b>${s.rounds}</b><button data-act="rounds" data-d="1" ${s.rounds >= 3 ? 'disabled' : off}>+</button></div></div>
+  </div>`;
+}
+
 function fillLobby(r) {
   const act = R().active();
   setFill('count', `참가자 ${act.length}`);
@@ -120,17 +134,7 @@ function fillLobby(r) {
       ${amHost() && u !== st.me ? `<button class="kick" data-act="kick" data-u="${u}" aria-label="내보내기">×</button>` : ''}
     </li>`).join(''));
   const s = r.set, host = amHost();
-  const opt = (k, v, label, on) => host
-    ? `<button class="opt${on ? ' on' : ''}" data-act="set" data-k="${k}" data-v="${esc(v)}">${esc(label)}</button>`
-    : (on ? `<span class="opt on ro">${esc(label)}</span>` : '');
-  setFill('settings', `
-    <div class="setting"><h2 class="label">주제</h2><div class="opts">
-      ${['랜덤', ...CATS].map(c => opt('cat', c, c, s.cat === c)).join('')}</div></div>
-    <div class="setting"><h2 class="label">모드</h2><div class="opts">
-      ${opt('mode', 'normal', '일반', s.mode === 'normal')}${opt('mode', 'fool', '바보', s.mode === 'fool')}</div></div>
-    <div class="setting"><h2 class="label">설명 바퀴 수</h2>
-      ${host ? `<div class="stepper"><button data-act="rounds" data-d="-1" ${s.rounds <= 1 ? 'disabled' : ''}>−</button><b>${s.rounds}</b><button data-act="rounds" data-d="1" ${s.rounds >= 3 ? 'disabled' : ''}>+</button></div>`
-             : `<span class="opt on ro">${s.rounds}</span>`}</div>`);
+  setFill('settings', setHtml(s, host));
   setFill('start', host
     ? `<button class="btn" data-act="start" ${act.length < MIN ? 'disabled' : ''}>${act.length < MIN ? `${MIN}명부터 시작` : '시작'}</button>`
     : '<p class="dim center">대기 중</p>');
@@ -397,7 +401,7 @@ app.addEventListener('click', async e => {
   if (!b || b.disabled || !st.R) return;
   const a = b.dataset.act;
   try {
-    if (toggleFx(a, b)) return;
+    if (a === 'settings') { const r = room(); return openSettings([], r && r.phase !== 'lobby' ? setHtml(r.set, false) : ''); }
     if (a === 'copy') return await copyLink(b, st.code);
     if (a === 'leave') return await leave();
     if (a === 'clue') return await sendClue();

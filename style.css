@@ -286,3 +286,15 @@ input:focus { border-width: 2px; }
 
 .credit { align-self: center; font-size: 12px; color: var(--mute); text-decoration: none; }
 .credits { line-height: 1.7; } .credits a { color: inherit; } .credits h2 { font-size: 15px; margin: 22px 0 6px; } .credits li { list-style: none; font-size: 14px; }
+
+.sheet { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.55); display: grid; justify-items: end; }
+.sheet .panel { width: min(420px, 100vw); height: 100dvh; overflow-y: auto; background: var(--bg); color: var(--ink); padding: 18px 20px 40px; }
+.sheet-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.sheet-h h2 { font-size: 22px; font-weight: 900; }
+.sheet .row { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 54px; border-bottom: 1px solid var(--line); }
+.sheet input[type="range"] { width: 170px; height: 30px; padding: 0; border: 0; background: none; accent-color: var(--red); }
+.locked button { cursor: default; }
+.switch { width: 50px; height: 30px; border-radius: 15px; background: var(--line); position: relative; transition: background .2s; }
+.switch i { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--mute); transition: transform .2s, background .2s; }
+.switch.on { background: var(--red); }
+.switch.on i { transform: translateX(20px); background: #fff; }
