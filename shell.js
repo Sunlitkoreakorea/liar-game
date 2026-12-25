@@ -1,6 +1,6 @@
 // 라이어 게임과 마피아가 같이 쓰는 화면 틀: 첫 화면, 방 만들기와 입장, 초대 링크, 알림, 카드 누르기, 소리와 연출 버튼.
 import * as C from './core.js?v=1';
-import { fx } from './fx.js?v=5';
+import { fx } from './fx.js?v=6';
 
 export const app = document.getElementById('app');
 export const { esc } = C;
@@ -121,6 +121,7 @@ export function startShell(game) {
         </div>
         <button class="btn line" data-act="create">방 만들기</button>
         <p class="err" id="err">${esc(err)}</p>
+        <a class="credit" href="credits.html">음악 Kevin MacLeod, CC BY 4.0</a>
       </section>`;
     const nameIn = document.getElementById('name'), codeIn = document.getElementById('code');
     codeIn.addEventListener('input', () => {

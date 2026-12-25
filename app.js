@@ -1,7 +1,7 @@
 import * as C from './core.js?v=1';
 import { WORDS } from './words.js?v=3';
-import * as fx from './fx.js?v=5';
-import { app, esc, setUrl, toast, copyLink, setFill, onceIn, bindHold, barHtml, toggleFx, startShell } from './shell.js?v=5';
+import * as fx from './fx.js?v=6';
+import { app, esc, setUrl, toast, copyLink, setFill, onceIn, bindHold, barHtml, toggleFx, startShell } from './shell.js?v=6';
 
 const COL = 'liar', MIN = 3, MAX = 12;
 const CATS = Object.keys(WORDS);

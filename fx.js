@@ -2,6 +2,7 @@
 // 영상은 소리 없이 재생하고, 소리는 Web Audio로 따로 낸다(휴대폰에서도 첫 탭 뒤엔 언제든 나게).
 
 const HIT = {"liar-start":{"hit":18,"styles":[2],"n":1},"liar-vote":{"hit":66,"styles":[0],"n":1},"liar-caught":{"hit":30,"styles":[0,1,2],"n":3},"liar-wrong":{"hit":36,"styles":[0,1,2],"n":3},"liar-kill":{"hit":30,"styles":[0,1,2],"n":3},"liar-escape":{"hit":40,"styles":[0,1,2],"n":3},"mafia-start":{"hit":30,"styles":[2],"n":1},"mafia-night":{"hit":22,"styles":[2],"n":1},"mafia-calm":{"hit":28,"styles":[2],"n":1},"mafia-killed":{"hit":24,"styles":[0,1,2],"n":3},"mafia-exec":{"hit":40,"styles":[0,1,2],"n":3},"mafia-mwin":{"hit":20,"styles":[0,1,2],"n":3},"mafia-cwin":{"hit":20,"styles":[0,1,2],"n":3},"mafia-clown":{"hit":16,"styles":[0,1,2],"n":3}};
+const SETS = {'liar': ['george-street-shuffle', 'sidewalk-shade', 'spy-glass', 'kool-kats', 'no-good-layabout']};
 const base = new URL('./fx/', import.meta.url).href;
 const get = k => localStorage.getItem(k) !== 'off';
 
@@ -30,7 +31,10 @@ export const fx = {
   pick
 };
 
-function applyMute() { if (master) master.gain.value = fx.sound() ? 1 : 0; }
+function applyMute() {
+  if (master) master.gain.value = fx.sound() ? 1 : 0;
+  if (music && !fx.sound()) music.el.pause();
+}
 
 // 오디오는 하나만 만든다. 휴대폰은 첫 탭 전엔 멈춰 있다가 첫 탭에 깨어난다.
 function ensureCtx() {
@@ -47,7 +51,9 @@ function ensureCtx() {
 function unlock() {
   if (!ensureCtx()) return;
   if (ctx.state === 'suspended') ctx.resume();
-  if (musicName && !music) bgm(musicName);
+  const m = musicEl();
+  if (musicName && !m.on) turnMusic();
+  else if (m.on && m.el.paused && fx.sound()) m.el.play().catch(() => {});
 }
 addEventListener('pointerdown', unlock, { capture: true });
 addEventListener('keydown', unlock, { capture: true });
@@ -106,25 +112,68 @@ export async function voice(line, delay = 0) {
   try { const b = await audio(`voice/${line}.mp3`); playBuf(b, delay, 1); } catch {}
 }
 
-export async function bgm(name) {
-  if (name === musicName && (music || !ctx)) return;
-  musicName = name;
-  if (!ctx) return;
-  const old = music; music = null;
-  if (old) {
-    old.g.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
-    setTimeout(() => { try { old.s.stop(); } catch {} }, 2000);
+// 배경 음악: 곡을 섞어 차례로 튼다. 길어서 통째로 풀지 않고 <audio>로 흘려 듣는다.
+// 밤낮이 바뀌면 그 묶음에서 듣던 곡을 이어서 튼다.
+const decks = {};
+function deck(name) {
+  if (!decks[name]) {
+    const list = SETS[name].slice();
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+    decks[name] = { list, i: 0, t: 0 };
   }
-  if (!name) return;
-  try {
-    const b = await audio(`bgm/${name}.mp3`);
-    if (musicName !== name || music) return;
-    const s = ctx.createBufferSource(); s.buffer = b; s.loop = true;
-    const g = ctx.createGain(); g.gain.value = 0;
-    s.connect(g); g.connect(musicGain); s.start();
-    g.gain.setTargetAtTime(1, ctx.currentTime, 0.8);
-    music = { s, g, name };
-  } catch {}
+  return decks[name];
+}
+
+function musicEl() {
+  if (music) return music;
+  const el = new Audio(); el.preload = 'auto';
+  const g = ctx.createGain(); g.gain.value = 0;
+  ctx.createMediaElementSource(el).connect(g); g.connect(musicGain);
+  music = { el, g, on: null, fails: 0 };
+  el.addEventListener('ended', nextSong);
+  el.addEventListener('error', () => { if (music.on && ++music.fails < 5) nextSong(); });
+  el.addEventListener('playing', () => { music.fails = 0; });
+  // 휴대폰은 탭하는 순간에 한 번 틀어 둬야 나중에도 틀 수 있다
+  if (!musicName) { el.src = songUrl(Object.keys(SETS)[0]); el.play().then(() => { if (!music.on) el.pause(); }).catch(() => {}); }
+  return music;
+}
+const songUrl = name => { const d = deck(name); return `${base}bgm/${d.list[d.i]}.mp3`; };
+
+function nextSong() {
+  if (!music.on) return;
+  const d = deck(music.on); d.i = (d.i + 1) % d.list.length; d.t = 0;
+  startSong();
+}
+
+function startSong() {
+  const { el, g, on } = music, d = deck(on), url = songUrl(on);
+  if (el.src !== url) el.src = url;
+  if (Math.abs(el.currentTime - d.t) > 0.5) el.currentTime = d.t;
+  if (fx.sound()) el.play().catch(() => {});
+  g.gain.cancelScheduledValues(ctx.currentTime);
+  g.gain.setTargetAtTime(1, ctx.currentTime, 0.5);
+}
+
+let turn = 0;
+export function bgm(name) {
+  if (name && !SETS[name]) name = null;
+  if (name === musicName) return;
+  musicName = name;
+  if (ctx) turnMusic();
+}
+
+function turnMusic() {
+  const m = musicEl(), my = ++turn;
+  const go = () => {
+    if (my !== turn) return;
+    if (m.on) deck(m.on).t = m.el.currentTime;
+    m.on = musicName;
+    if (m.on) startSong(); else m.el.pause();
+  };
+  if (!m.on) return go();
+  m.g.gain.cancelScheduledValues(ctx.currentTime);
+  m.g.gain.setTargetAtTime(0, ctx.currentTime, 0.2);
+  setTimeout(go, 800);
 }
 
 function duck(on) {

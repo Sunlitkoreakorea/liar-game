@@ -283,3 +283,6 @@ input:focus { border-width: 2px; }
   .verdict { font-size: 56px; }
   .reveal { width: 180px; height: 240px; }
 }
+
+.credit { align-self: center; font-size: 12px; color: var(--mute); text-decoration: none; }
+.credits { line-height: 1.7; } .credits a { color: inherit; } .credits h2 { font-size: 15px; margin: 22px 0 6px; } .credits li { list-style: none; font-size: 14px; }
