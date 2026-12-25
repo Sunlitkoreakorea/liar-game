@@ -6,6 +6,7 @@ import { app, esc, setUrl, toast, copyLink, setFill, onceIn, bindHold, barHtml, 
 const COL = 'liar', MIN = 3, MAX = 12;
 const CATS = Object.keys(WORDS);
 const nameOfWord = w => w.split('/')[0];
+const V3_KEY = 'liar-3d';
 const EVENTS = ['liar-start', 'liar-vote', 'liar-caught', 'liar-wrong', 'liar-kill', 'liar-escape'];
 
 const st = {
@@ -14,6 +15,7 @@ const st = {
 };
 if (C.EMU) window.__st = st;
 const once = onceIn(st.done);
+let T3 = null, tLoad = null;   // 3D 원탁
 
 const shell = startShell({
   col: COL, max: MAX, nameKey: 'liar-name',
@@ -25,7 +27,7 @@ const shell = startShell({
   }),
   signedIn: u => { st.me = u; },
   enter,
-  onHome: () => { st.key = 'home'; fx.bgm(null); }
+  onHome: () => { st.key = 'home'; fx.bgm(null); if (T3) T3.unmount(); }
 });
 shell.boot();
 
@@ -88,12 +90,14 @@ function render() {
     if (st.ph !== ph) { st.ph = ph; scrollTo(0, 0); }
     app.innerHTML = barHtml('라이어 게임', st.code) + scr[0](r);
     bindHold(16);
+    mountTable();
     for (const [id, send] of [['clue', sendClue], ['guess', sendGuess]]) {
       const el = document.getElementById(id);
       if (el) { el.focus(); el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) send(); }); }
     }
   }
   scr[1](r);
+  feedTable(r);
 }
 
 // 두 칸 배치: PC에서는 오른쪽에 기록이 붙고, 휴대폰에서는 아래로 이어진다
@@ -159,13 +163,47 @@ function faceHtml() {
   return `<span class="word${s.word.length > 8 ? ' long' : ''}">${esc(s.word)}</span><small>주제 ${esc(s.cat)}</small>`;
 }
 
-/* 원형 테이블: 나는 앞쪽 가운데, 나머지는 둘레에 앉는다 */
+/* 원탁: 나는 앞쪽 가운데, 나머지는 둘레에 앉는다. 3D를 못 쓰면 납작한 자리표를 대신 보여준다 */
+
+const v3 = () => localStorage.getItem(V3_KEY) !== 'off';
 
 function tableHtml(r) {
-  return `<div class="table3d">
+  return `<div class="table3d${v3() ? ' wait' : ''}" data-table>
     <div class="felt"><span>${esc(r.cat)}</span></div>
     <div class="seats" data-fill="seats"></div>
   </div>`;
+}
+
+function flip3d() {
+  localStorage.setItem(V3_KEY, v3() ? 'off' : 'on');
+  st.key = '';
+  render();
+  return v3();
+}
+
+async function mountTable() {
+  if (!v3() || !app.querySelector('[data-table]')) { if (T3) T3.unmount(); return; }
+  if (!tLoad) tLoad = import('./people.js?v=1').then(m => m.createPeople()).catch(e => { console.error('people', e); return null; });
+  const t = await tLoad;
+  const slot = app.querySelector('[data-table]');
+  if (!slot || !v3()) return;
+  if (!t) { slot.classList.remove('wait'); return; }
+  T3 = t;
+  if (C.EMU) window.__t = t;
+  slot.classList.replace('wait', 'has3d');
+  T3.mount(slot);
+  feedTable(room());
+}
+
+function feedTable(r) {
+  if (!T3 || !r || !app.querySelector('.has3d')) return;
+  const clue = r.phase === 'clue', c = clue && r.clues.length ? r.clues[r.clues.length - 1] : null;
+  T3.update({
+    topic: r.cat,
+    people: r.order.map(u => ({ u, name: nameOf(u), me: u === st.me, out: !!isOut(u), voted: r.phase === 'vote' && !!votedNow(r, u) })),
+    speaker: turnPlayer(),
+    said: c && c.t !== null ? { u: c.u, t: c.t, k: `${r.g}:${r.clues.length}` } : null
+  });
 }
 
 function seatsHtml(r, mode) {
@@ -178,28 +216,33 @@ function seatsHtml(r, mode) {
     const x = 50 + 41 * Math.cos(a), y = 47 + 37 * Math.sin(a);
     const depth = (Math.sin(a) + 1) / 2;
     const below = Math.sin(a) < -0.2;   // 뒤쪽 자리는 말풍선을 아래(테이블 쪽)로
+    const side = x < 32 ? ' l' : x > 68 ? ' r' : '';   // 양끝 자리는 말풍선을 안쪽으로
     let bub = '';
-    if (last && last.u === u && last.t !== null) bub = `<span class="bub${below ? ' down' : ''}">${esc(last.t)}</span>`;
+    if (last && last.u === u && last.t !== null) bub = `<span class="bub${below ? ' down' : ''}${side}">${esc(last.t)}</span>`;
     else if (speaking === u && !(last && last.u === u)) bub = `<span class="bub dots${below ? ' down' : ''}"><i></i><i></i><i></i></span>`;
     const voted = mode === 'vote' && votedNow(r, u);
     const nm = nameOf(u);
     return `<div class="seat${speaking === u ? ' now' : ''}${u === st.me ? ' me' : ''}${isOut(u) ? ' out' : ''}" data-seat="${u}"
-      style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%;--s:${(0.74 + depth * 0.26).toFixed(2)};z-index:${Math.round(depth * 50) + 1}">
+      style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%;--s:${(0.74 + depth * 0.26).toFixed(2)};z-index:${bub ? 99 : Math.round(depth * 50) + 1}">
       <span class="av">${esc([...nm][0] || '?')}</span><span class="nm">${esc(nm)}</span>${voted ? '<span class="vc"></span>' : ''}${bub}</div>`;
   }).join('');
 }
 
 // 내 표가 내 자리에서 고른 사람 자리로 날아간다
 function flyVote(to) {
-  const from = app.querySelector(`[data-seat="${st.me}"] .av`), dest = app.querySelector(`[data-seat="${to}"] .av`);
-  if (!from || !dest || !from.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const a = from.getBoundingClientRect(), b = dest.getBoundingClientRect();
+  const spot = u => {
+    if (app.querySelector('.has3d')) return T3.at(u);
+    const el = app.querySelector(`[data-seat="${u}"] .av`), q = el && el.getBoundingClientRect();
+    return q && { x: q.left + q.width / 2, y: q.top + q.height / 2 };
+  };
+  const a = spot(st.me), b = spot(to);
+  if (!a || !b || !document.body.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const el = document.createElement('div');
   el.className = 'flycard';
-  el.style.left = `${a.left + a.width / 2 - 14}px`;
-  el.style.top = `${a.top + a.height / 2 - 19}px`;
+  el.style.left = `${a.x - 14}px`;
+  el.style.top = `${a.y - 19}px`;
   document.body.appendChild(el);
-  const dx = b.left - a.left, dy = b.top - a.top;
+  const dx = b.x - a.x, dy = b.y - a.y;
   el.animate([
     { transform: 'translate(0,0) rotateX(0) rotateZ(0) scale(1)', opacity: 1 },
     { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 60}px) rotateX(180deg) rotateZ(200deg) scale(1.5)`, opacity: 1, offset: 0.5 },
@@ -209,9 +252,12 @@ function flyVote(to) {
 
 /* 설명 */
 
+// 모두 말했지만 마지막 말을 읽는 중
+const allSaid = r => r.phase === 'clue' && r.turn >= r.order.length * r.rounds;
+
 function turnPlayer() {
   const r = room();
-  if (!r || r.phase !== 'clue' || !r.order.length) return null;
+  if (!r || r.phase !== 'clue' || !r.order.length || allSaid(r)) return null;
   return r.order[r.turn % r.order.length];
 }
 
@@ -256,7 +302,8 @@ function fillClue(r) {
   setFill('round', `${Math.min(r.rounds, Math.floor(r.turn / n) + 1)} / ${r.rounds} 바퀴`);
   setFill('turns', turnsHtml(r, true));
   setFill('seats', seatsHtml(r, 'clue'));
-  setFill('host', amHost() ? `<button class="btn line" data-act="skip">${esc(nameOf(turnPlayer()))} 차례 넘기기</button>` : '');
+  setFill('host', !amHost() ? '' : allSaid(r) ? '<button class="btn line" data-act="tovote">투표 시작</button>'
+    : `<button class="btn line" data-act="skip">${esc(nameOf(turnPlayer()))} 차례 넘기기</button>`);
 }
 
 async function sendClue() {
@@ -401,7 +448,7 @@ app.addEventListener('click', async e => {
   if (!b || b.disabled || !st.R) return;
   const a = b.dataset.act;
   try {
-    if (a === 'settings') { const r = room(); return openSettings([], r && r.phase !== 'lobby' ? setHtml(r.set, false) : ''); }
+    if (a === 'settings') { const r = room(); return openSettings([{ key: '3d', label: '3D 사람', on: v3, flip: flip3d }], r && r.phase !== 'lobby' ? setHtml(r.set, false) : ''); }
     if (a === 'copy') return await copyLink(b, st.code);
     if (a === 'leave') return await leave();
     if (a === 'clue') return await sendClue();
@@ -418,7 +465,8 @@ app.addEventListener('click', async e => {
     if (a === 'set') return await C.updateDoc(R().ref(), { ['set.' + b.dataset.k]: b.dataset.v });
     if (a === 'rounds') return await C.updateDoc(R().ref(), { 'set.rounds': Math.max(1, Math.min(3, r.set.rounds + Number(b.dataset.d))) });
     if (a === 'start') return await start();
-    if (a === 'skip' && r.phase === 'clue') return once(`c${r.g}:${r.turn}`, () => advance(turnPlayer(), null));
+    if (a === 'tovote' && allSaid(r)) return await toVote(r.g);
+    if (a === 'skip' && r.phase === 'clue' && turnPlayer()) return once(`c${r.g}:${r.turn}`, () => advance(turnPlayer(), null));
     if (a === 'closevote' && r.phase === 'vote') return once(`v${r.g}`, closeVote);
     if (a === 'noguess' && r.phase === 'guess' && confirm('답 없이 끝낼까요?')) return once(`g${r.g}`, () => finishGuess(null));
     if (a === 'lobby') return await toLobby();
@@ -447,7 +495,10 @@ async function hidden() {
 // 방장 화면에서만: 차례, 투표, 정답이 들어오면 다음으로 넘긴다
 function direct(r) {
   const ps = P();
-  if (r.phase === 'clue') {
+  if (allSaid(r)) {
+    const c = r.clues[r.clues.length - 1];
+    once(`w${r.g}`, () => { setTimeout(() => toVote(r.g).catch(e => { st.done.delete(`w${r.g}`); toast(C.errText(e)); }), c && c.t !== null ? READ + c.t.length * 60 : 800); });
+  } else if (r.phase === 'clue') {
     const u = turnPlayer();
     const c = ps[u] && ps[u].clue;
     if (c && c.g === r.g && c.i === r.turn) once(`c${r.g}:${r.turn}`, () => advance(u, c.t));
@@ -489,9 +540,15 @@ async function advance(u, t) {
   const r = room();
   if (r.phase !== 'clue' || turnPlayer() !== u) return;
   const turn = r.turn + 1;
-  const up = { clues: [...r.clues, { u, t }], turn };
-  if (turn >= r.order.length * r.rounds) up.phase = 'vote';
-  await C.updateDoc(R().ref(), up);
+  await C.updateDoc(R().ref(), { clues: [...r.clues, { u, t }], turn });
+}
+
+// 마지막 사람의 말을 읽을 시간을 준 뒤 투표로
+const READ = 4500;
+async function toVote(g) {
+  const r = room();
+  if (!r || r.g !== g || !allSaid(r) || !amHost()) return;
+  await C.updateDoc(R().ref(), { phase: 'vote' });
 }
 
 async function closeVote() {

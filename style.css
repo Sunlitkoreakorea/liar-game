@@ -204,6 +204,9 @@ input:focus { border-width: 2px; }
 }
 .bub.down { bottom: auto; top: calc(100% + 6px); }
 .bub.down::after { top: auto; bottom: 100%; transform: translate(-50%, 4px) rotate(225deg); }
+.bub.l, .bub.r { transform: none; left: 0; animation: none; }
+.bub.r { left: auto; right: 0; }
+.bub.l::after { left: 37px; } .bub.r::after { left: auto; right: 28px; }
 .bub.dots { display: flex; gap: 4px; padding: 8px 10px; }
 .bub.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--mute); animation: blink 1s infinite; }
 .bub.dots i:nth-child(2) { animation-delay: .15s; }
@@ -298,3 +301,36 @@ input:focus { border-width: 2px; }
 .switch i { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--mute); transition: transform .2s, background .2s; }
 .switch.on { background: var(--red); }
 .switch.on i { transform: translateX(20px); background: #fff; }
+
+/* 3D 원탁 */
+.table3d.wait > *, .table3d.has3d > .felt, .table3d.has3d > .seats { display: none; }
+.table3d.wait, .table3d.has3d { height: 350px; perspective: none; }
+.pstage { position: absolute; inset: 0; }
+.pstage canvas { display: block; width: 100%; height: 100%; }
+.players { position: absolute; inset: 0; pointer-events: none; }
+.ptag, .pbub { position: absolute; left: 0; top: 0; }
+.ptag {
+  max-width: 84px; padding: 1px 7px; border-radius: 9px; background: rgba(255, 255, 255, .86); color: var(--ink);
+  font-size: 12px; font-weight: 700; line-height: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ptag.me { background: var(--ink); color: var(--bg); }
+.ptag.now { background: var(--red); color: #fff; }
+.ptag.out { opacity: .5; }
+.pbub {
+  z-index: 9999; width: max-content; max-width: min(230px, 80%); padding: 7px 12px; border-radius: 13px;
+  background: #fff; border: 1.5px solid var(--ink); box-shadow: 0 3px 0 var(--ink);
+  font-size: 15px; font-weight: 700; line-height: 1.35; text-align: center; word-break: keep-all; overflow-wrap: anywhere;
+}
+.pbub[hidden] { display: none; }
+.pbub::after {
+  content: ''; position: absolute; left: var(--tail, 50%); top: 100%; width: 9px; height: 9px; background: #fff;
+  border: 1.5px solid var(--ink); border-top: 0; border-left: 0; transform: translate(-50%, -5px) rotate(45deg);
+}
+.pbub.pop { animation: bubin .25s ease-out; }
+@keyframes bubin { from { opacity: 0; scale: .8; } }
+@media (min-width: 900px) {
+  .table3d.wait, .table3d.has3d { height: 470px; }
+  .ptag { font-size: 14px; line-height: 20px; max-width: 120px; }
+  .pbub { font-size: 18px; max-width: 320px; }
+}
+@media (prefers-reduced-motion: reduce) { .pbub.pop { animation: none; } }
