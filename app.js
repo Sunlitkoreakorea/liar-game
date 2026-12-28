@@ -6,8 +6,8 @@ import { app, esc, setUrl, toast, copyLink, setFill, onceIn, bindHold, barHtml, 
 const COL = 'liar', MIN = 3, MAX = 12;
 const CATS = Object.keys(WORDS);
 const TRIES = 3, GOALS = [0, 5, 10, 15];
-// 승점: 라이어가 안 잡히면 3, 잡혔지만 제시어를 맞히면 2. 시민이 이기면 1점씩, 라이어를 찍은 사람은 1점 더
-const PT = { hide: 3, escape: 2, win: 1, hit: 1 };
+// 승점: 라이어가 안 잡히면 2, 잡혔지만 제시어를 맞히면 1. 시민이 이기면 라이어를 찍은 사람만 1
+const PT = { hide: 2, escape: 1, hit: 1 };
 const nameOfWord = w => w.split('/')[0];
 const V3_KEY = 'liar-3d';
 const EVENTS = ['liar-start', 'liar-vote', 'liar-caught', 'liar-wrong', 'liar-kill', 'liar-escape'];
@@ -138,7 +138,7 @@ function setHtml(s, can) {
       ${step('tries', '투표 기회', triesOf(s), 5)}</div>
     <div class="setting"><h2 class="label">승점제</h2><div class="opts">
       ${GOALS.map(g => opt('goal', g, g ? `${g}점` : '끔', goalOf(s) === g)).join('')}</div>
-      ${goalOf(s) ? `<p class="pts">안 잡힌 라이어 ${PT.hide}, 잡혀도 제시어를 맞힌 라이어 ${PT.escape}, 이긴 시민 ${PT.win}, 그중 라이어를 찍은 사람 ${PT.win + PT.hit}</p>` : ''}</div>
+      ${goalOf(s) ? `<p class="pts">안 잡힌 라이어 ${PT.hide}, 잡혀도 제시어를 맞힌 라이어 ${PT.escape}, 시민이 이기면 라이어를 찍은 사람 ${PT.hit}</p>` : ''}</div>
   </div>`;
 }
 
@@ -632,7 +632,7 @@ function finish(r, h, votes, res) {
   if (!goal) return { phase: 'result', res: out };
   const gain = {};
   if (res.win === 'liar') gain[h.liar] = res.pick === h.liar ? PT.escape : PT.hide;
-  else voters(r).filter(u => u !== h.liar).forEach(u => { gain[u] = PT.win + (votes[u] === h.liar ? PT.hit : 0); });
+  else voters(r).filter(u => u !== h.liar).forEach(u => { gain[u] = votes[u] === h.liar ? PT.hit : 0; });
   const scores = { ...(r.scores || {}) };
   Object.entries(gain).forEach(([u, n]) => { scores[u] = (scores[u] || 0) + n; });
   const max = Math.max(0, ...Object.values(scores));
