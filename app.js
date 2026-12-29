@@ -368,8 +368,8 @@ function fillVote(r) {
   setFill('count', `${vs.filter(u => votedNow(r, u)).length} / ${vs.length}`);
   const my = votedNow(r, st.me);
   const can = inGame() && !isOut(st.me);
-  setFill('vote', r.order.filter(u => u !== st.me && !isOut(u)).map(u =>
-    `<button class="pick${my === u ? ' on' : ''}" data-act="vote" data-u="${u}" ${can && !cleared(r, u) ? '' : 'disabled'}>${esc(nameOf(u))}${cleared(r, u) ? ' <small>시민</small>' : ''}</button>`).join(''));
+  setFill('vote', r.order.filter(u => !isOut(u)).map(u =>
+    `<button class="pick${my === u ? ' on' : ''}" data-act="vote" data-u="${u}" ${can && !cleared(r, u) ? '' : 'disabled'}>${esc(nameOf(u))}${cleared(r, u) ? ' <small>시민</small>' : u === st.me ? ' <small>나</small>' : ''}</button>`).join(''));
   setFill('turns', turnsHtml(r, false));
   setFill('seats', seatsHtml(r, 'vote'));
   setFill('host', amHost() ? '<button class="btn line" data-act="closevote">투표 마감</button>' : '');
@@ -609,7 +609,7 @@ async function closeVote() {
   const votes = {}, tally = {};
   for (const u of voters(r)) {
     const t = votedNow(r, u);
-    if (t && t !== u && r.order.includes(t)) { votes[u] = t; tally[t] = (tally[t] || 0) + 1; }
+    if (t && r.order.includes(t)) { votes[u] = t; tally[t] = (tally[t] || 0) + 1; }
   }
   const max = Math.max(0, ...Object.values(tally));
   const top = Object.keys(tally).filter(u => tally[u] === max);
