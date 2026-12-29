@@ -328,6 +328,10 @@ function fillClue(r) {
   setFill('face', faceHtml());
   setFill('round', tryOf(r) > 1 ? chance(r) : `${Math.min(r.rounds, Math.floor(r.turn / n) + 1)} / ${r.rounds} 바퀴`);
   setFill('turns', turnsHtml(r, true));
+  // PC에서 목록이 길면 지금 말하는 사람이 보이게 따라간다
+  const now = app.querySelector('.turns li.now'), side = now && now.closest('.side'), at = `${r.g}:${r.turn}`;
+  if (side && st.turnAt !== at && side.scrollHeight > side.clientHeight) side.scrollTop += now.getBoundingClientRect().top - side.getBoundingClientRect().top - side.clientHeight / 2;
+  st.turnAt = at;
   setFill('seats', seatsHtml(r, 'clue'));
   setFill('host', !amHost() ? '' : allSaid(r) ? '<button class="btn line" data-act="tovote">투표 시작</button>'
     : `<button class="btn line" data-act="skip">${esc(nameOf(turnPlayer()))} 차례 넘기기</button>`);
