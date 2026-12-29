@@ -274,5 +274,13 @@ css.textContent = `
 .pfx-t span{font-size:clamp(15px,4.4vw,20px);font-weight:600;opacity:.9;word-break:keep-all}
 .pfx-t span:empty,.pfx-t b:empty{display:none}
 .pfx-t:has(b:empty):has(span:empty){display:none}
+/* 영상은 모두 세로(9:16)다. 가로 화면에서는 늘려 자르지 않고 세로 그대로 가운데에 띄운다 */
+@media (min-aspect-ratio:3/4){
+  .pfx{--h:min(92vh,900px);background:rgba(0,0,0,.8)}
+  .pfx video{inset:auto;left:50%;top:50%;height:var(--h);width:calc(var(--h)*9/16);transform:translate(-50%,-50%);border-radius:16px}
+  .pfx-t{max-width:calc(var(--h)*9/16 - 28px);padding:12px 20px}
+  .pfx-t b{font-size:clamp(26px,calc(var(--h)*.062),52px)}
+  .pfx-t span{font-size:clamp(14px,calc(var(--h)*.023),19px)}
+}
 @media (prefers-reduced-motion:reduce){.pfx-t{transition:none;transform:none}}`;
 document.head.appendChild(css);
