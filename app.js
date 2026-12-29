@@ -3,7 +3,7 @@ import { WORDS } from './words.js?v=3';
 import * as fx from './fx.js?v=7';
 import { app, esc, setUrl, toast, copyLink, setFill, onceIn, bindHold, barHtml, openSettings, startShell } from './shell.js?v=7';
 
-const COL = 'liar', MIN = 3, MAX = 12;
+const COL = 'liar', MIN = 3, MAX = 30;
 const CATS = Object.keys(WORDS);
 const TRIES = 3, GOALS = [0, 5, 10, 15];
 // 승점: 라이어가 안 잡히면 2, 잡혔지만 제시어를 맞히면 1. 시민이 이기면 라이어를 찍은 사람만 1
@@ -198,7 +198,7 @@ function flip3d() {
 
 async function mountTable() {
   if (!v3() || !app.querySelector('[data-table]')) { if (T3) T3.unmount(); return; }
-  if (!tLoad) tLoad = import('./people.js?v=1').then(m => m.createPeople()).catch(e => { console.error('people', e); return null; });
+  if (!tLoad) tLoad = import('./people.js?v=2').then(m => m.createPeople()).catch(e => { console.error('people', e); return null; });
   const t = await tLoad;
   const slot = app.querySelector('[data-table]');
   if (!slot || !v3()) return;
@@ -238,7 +238,7 @@ function seatsHtml(r, mode) {
     const voted = mode === 'vote' && votedNow(r, u);
     const nm = nameOf(u);
     return `<div class="seat${speaking === u ? ' now' : ''}${u === st.me ? ' me' : ''}${isOut(u) ? ' out' : ''}" data-seat="${u}"
-      style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%;--s:${(0.74 + depth * 0.26).toFixed(2)};z-index:${bub ? 99 : Math.round(depth * 50) + 1}">
+      style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%;--s:${((0.74 + depth * 0.26) * Math.max(0.62, Math.min(1, 14 / n))).toFixed(2)};z-index:${bub ? 99 : Math.round(depth * 50) + 1}">
       <span class="av">${esc([...nm][0] || '?')}</span><span class="nm">${esc(nm)}</span>${voted ? '<span class="vc"></span>' : ''}${bub}</div>`;
   }).join('');
 }

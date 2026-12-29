@@ -142,8 +142,9 @@ export function createPeople() {
 
   function layout() {
     const n = order.length;
-    const rt = Math.max(0.95, n * 0.235);
+    const rt = Math.max(0.95, Math.min(n, 12) * 0.235 + Math.max(0, n - 12) * 0.06);   // 12명을 넘으면 촘촘히 앉힌다
     R = rt + 0.36;
+    layer.classList.toggle('many', n > 16);
     table.scale.set(rt, 1, rt); floor.scale.setScalar(R + 1.4);
     Object.assign(sun.shadow.camera, { left: -R - 1, right: R + 1, top: R + 1.6, bottom: -R - 1, near: 1, far: 20 });
     sun.shadow.camera.updateProjectionMatrix();
@@ -153,6 +154,7 @@ export function createPeople() {
       f.g.position.set(Math.cos(a) * R, 0, Math.sin(a) * R);
       f.g.lookAt(0, 0, 0);
       f.ang = Math.atan2(-Math.cos(a), -Math.sin(a));
+      f.up2 = n > 16 && Math.sin(a) < -0.55 && i % 2 === 1;   // 뒷줄은 이름표를 한 칸씩 엇갈린다
     });
     fit();
   }
@@ -266,7 +268,7 @@ export function createPeople() {
     folk.forEach(f => {
       f.head.getWorldPosition(v); v.y += 0.27;
       v.project(camera);
-      f.x = (v.x + 1) * W / 2; f.y = (1 - v.y) * H / 2;
+      f.x = (v.x + 1) * W / 2; f.y = (1 - v.y) * H / 2 - (f.up2 ? f.tag.offsetHeight : 0);
       const w = f.tag.offsetWidth / 2, x = Math.max(w, Math.min(W - w, f.x));
       f.tag.style.transform = `translate(${x.toFixed(1)}px,${f.y.toFixed(1)}px) translate(-50%,-100%)`;
       f.tag.style.zIndex = Math.max(1, Math.round(f.y));

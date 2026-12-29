@@ -333,6 +333,8 @@ input:focus { border-width: 2px; }
   .ptag { font-size: 14px; line-height: 20px; max-width: 120px; }
   .pbub { font-size: 18px; max-width: 320px; }
 }
+.players.many .ptag { font-size: 10px; line-height: 13px; padding: 0 4px; }
+@media (min-width: 900px) { .players.many .ptag { font-size: 12px; line-height: 16px; } }
 @media (prefers-reduced-motion: reduce) { .pbub.pop { animation: none; } }
 
 /* 투표 기회와 승점 */
