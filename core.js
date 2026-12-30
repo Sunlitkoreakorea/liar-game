@@ -7,12 +7,12 @@ import {
 import {
   initializeFirestore, connectFirestoreEmulator, doc, collection, getDoc, getDocs, setDoc,
   updateDoc, deleteDoc, onSnapshot, runTransaction, serverTimestamp, writeBatch,
-  query, orderBy, limitToLast, addDoc, arrayUnion
+  query, orderBy, limitToLast, addDoc, arrayUnion, increment
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 
 export {
   doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot,
-  runTransaction, serverTimestamp, writeBatch, query, orderBy, limitToLast, addDoc, arrayUnion
+  runTransaction, serverTimestamp, writeBatch, query, orderBy, limitToLast, addDoc, arrayUnion, increment
 };
 
 const qs = new URLSearchParams(location.search);
@@ -123,7 +123,7 @@ export async function hasSeat(col, code, me) {
 // 방 하나를 지켜보는 연결. onChange는 방이나 사람 목록이 바뀔 때마다 불린다.
 export function watchRoom(col, code, me, onChange, onError, onKicked) {
   const R = {
-    col, code, me, room: null, players: {}, offset: 0, closed: false,
+    col, code, me, room: null, players: {}, offset: 0, closed: false, ready: false,
     ref: (...p) => doc(db, col, code, ...p),
     now: () => Date.now() + R.offset
   };
@@ -140,10 +140,12 @@ export function watchRoom(col, code, me, onChange, onError, onKicked) {
     onChange('room');
   }, onError));
 
-  unsubs.push(onSnapshot(collection(db, col, code, 'players'), s => {
+  // 서버에서 온 명단을 받기 전(ready가 false)에는 누가 나갔는지 판단하면 안 된다
+  unsubs.push(onSnapshot(collection(db, col, code, 'players'), { includeMetadataChanges: true }, s => {
     const P = {};
     s.forEach(d => { P[d.id] = d.data(); });
     R.players = P;
+    if (!s.metadata.fromCache) R.ready = true;
     const mine = P[me];
     if (mine) {
       hadSeat = true;
@@ -152,7 +154,7 @@ export function watchRoom(col, code, me, onChange, onError, onKicked) {
         R.offset = ms(mine.ping) - (pingSent + back) / 2;
         pingSent = 0;
       }
-    } else if (hadSeat && !s.metadata.hasPendingWrites && !R.closed) {
+    } else if (hadSeat && !s.metadata.hasPendingWrites && !s.metadata.fromCache && !R.closed) {
       R.stop();
       onKicked();
       return;
@@ -175,13 +177,13 @@ export function watchRoom(col, code, me, onChange, onError, onKicked) {
     if (R.isHost()) updateDoc(roomRef, { hostSeen: serverTimestamp() }).catch(() => {});
   }, 15000);
 
-  // 방장 소식이 45초 넘게 없으면, 남은 사람 중 가장 먼저 들어온 사람이 방장을 맡는다
+  // 방장 소식이 45초 넘게 없으면, 남은 사람 중 먼저 들어온 순서로 방장을 맡는다.
+  // 앞 사람도 끊겨 있을 수 있어서 한 명마다 15초씩 더 기다렸다가 다음 사람이 맡는다
   const watch = setInterval(async () => {
     const r = R.room;
     if (!r || r.host === me || claiming) return;
-    if (Date.now() - seenAt < 45000) return;
-    const next = R.active().filter(u => u !== r.host)[0];
-    if (next !== me) return;
+    const turn = R.active().filter(u => u !== r.host).indexOf(me);
+    if (turn < 0 || Date.now() - seenAt < 45000 + turn * 15000) return;
     claiming = true;
     try {
       await runTransaction(db, async t => {
