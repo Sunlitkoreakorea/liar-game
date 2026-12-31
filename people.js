@@ -204,7 +204,12 @@ export function createPeople() {
       if (f.me !== p.me) changed = true;
       f.me = p.me; f.voted = p.voted; f.card.visible = p.voted;
       if (f.out !== p.out) { f.out = p.out; f.own.forEach(m => { m.transparent = p.out; m.opacity = p.out ? 0.35 : 1; m.needsUpdate = true; }); }
-      if (f.tag.textContent !== p.name) f.tag.textContent = p.name;
+      const label = `${p.rank || 0}:${p.name}`;
+      if (f.label !== label) {
+        f.label = label;
+        f.tag.textContent = p.name;
+        if (p.rank) { const b = document.createElement('b'); b.className = `rk${p.rank === 1 ? ' top' : ''}`; b.textContent = `${p.rank}위`; f.tag.prepend(b); }
+      }
       f.tag.dataset.seat = p.u;
       f.tag.className = `ptag${p.me ? ' me' : ''}${p.u === s.speaker ? ' now' : ''}${p.out ? ' out' : ''}${p.voted ? ' voted' : ''}`;
     });
