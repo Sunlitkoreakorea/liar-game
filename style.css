@@ -265,6 +265,19 @@ input:focus { border-width: 2px; }
   .bar .chip { padding: 0 9px; font-size: 13px; }
 }
 
+/* 채팅 */
+.chat { border: 1.5px solid var(--line); border-radius: 12px; overflow: hidden; }
+.chat .log { height: 180px; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; overscroll-behavior: contain; }
+.chat .log p { font-size: 15px; word-break: break-word; }
+.chat .log b { font-weight: 700; margin-right: 8px; }
+.chat .log .mine b { color: var(--mute); }
+.chat .send { display: grid; grid-template-columns: 1fr 72px; border-top: 1.5px solid var(--line); }
+.chat .send input { min-width: 0; border: 0; border-radius: 0; height: 46px; }
+.chat .send button { font-weight: 700; border-left: 1.5px solid var(--line); }
+/* 휴대폰에서는 긴 설명 목록보다 채팅이 먼저 오게 */
+.side:has(> .talk) { display: flex; flex-direction: column; }
+.side > .talk { order: -1; }
+
 /* PC: 넓은 화면에서는 왼쪽에 게임, 오른쪽에 기록 */
 .cols .side:empty { display: none; }
 @media (min-width: 900px) {
@@ -274,7 +287,10 @@ input:focus { border-width: 2px; }
   .cols { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 44px; align-items: start; }
   .cols:has(> .side:empty) { grid-template-columns: minmax(0, 640px); justify-content: center; }
   .side { position: sticky; top: 24px; max-height: calc(100dvh - 48px); overflow-y: auto; }
-  .side > .label:first-child, .side > div:first-child > .label:first-child, .side > div:first-child > .setting:first-child .label { margin-top: 0; }
+  .side:has(> .talk) { overflow: hidden; margin-left: -12px; padding-left: 12px; }
+  .side > .talk { order: 0; flex: none; }
+  .sc { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin-left: -12px; padding-left: 12px; }
+  .sc > .label:first-child, .side > .label:first-child, .side > div:first-child > .label:first-child, .side > div:first-child > .setting:first-child .label { margin-top: 0; }
   .narrow { max-width: 560px; margin: 0 auto; }
   .card { height: 200px; }
   .card .word { font-size: 52px; }

@@ -115,16 +115,25 @@ function render() {
     // 단계가 바뀌면 맨 위부터 보이게
     const ph = `${r.phase}:${r.g}:${r.k ?? ''}`;
     if (st.ph !== ph) { st.ph = ph; scrollTo(0, 0); }
+    const old = app.querySelector('#chat'), draft = old ? old.value : '', typing = !!old && old === document.activeElement;
     app.innerHTML = barHtml('라이어 게임', st.code) + (grouped(raw()) ? '<nav class="gps" data-fill="gps" aria-label="조"></nav>' : '') + scr[0](r);
     bindHold(16);
     mountTable();
     for (const [id, send] of [['clue', sendClue], ['guess', sendGuess]]) {
       const el = document.getElementById(id);
-      if (el) { el.focus(); el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) send(); }); }
+      // 채팅을 쓰던 중이면 커서를 옮기지 않는다. 쓰던 말이 설명으로 나가면 안 된다
+      if (el) { if (!typing) el.focus(); el.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) send(); }); }
+    }
+    const box = app.querySelector('#chat');
+    if (box) {
+      box.value = draft;
+      if (typing) box.focus();
+      box.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) sendChat(); });
     }
   }
   scr[1](r);
   fillGroups();
+  fillChat(r);
   feedTable(r);
 }
 
@@ -146,13 +155,54 @@ function fillGroups() {
 // 두 칸 배치: PC에서는 오른쪽에 기록이 붙고, 휴대폰에서는 아래로 이어진다
 const cols = (cls, main, side) => `<section class="${cls} cols"><div class="main">${main}</div><aside class="side">${side}</aside></section>`;
 
+/* 채팅: 말은 보낸 사람의 players 문서(say)에 최근 것만 담는다. 조를 나누면 같은 조끼리만 보인다.
+   라이어가 제시어를 맞히는 동안에는 답이 새지 않게 닫는다 */
+
+const KEEP = 20;
+const chatHtml = () => `<div class="talk"><h2 class="label">채팅</h2><div class="chat">
+    <div class="log" data-log></div>
+    <div class="send"><input id="chat" maxlength="200" autocomplete="off" placeholder="메시지"><button data-act="send">보내기</button></div>
+  </div></div>`;
+
+function fillChat(r) {
+  const log = app.querySelector('[data-log]');
+  if (!log) return;
+  const list = Object.entries(P()).flatMap(([u, p]) => (Array.isArray(p.say) ? p.say : []).map(m => ({ ...m, u })))
+    .filter(m => r.phase === 'lobby' || (m.g === r.g && m.k === (r.k ?? null)))
+    .sort((a, b) => a.at - b.at || (a.u < b.u ? -1 : 1));
+  const html = list.map(m => `<p class="${m.u === st.me ? 'mine' : ''}"><b>${esc(nameOf(m.u))}</b>${esc(m.t)}</p>`).join('') || '<p class="dim">조용합니다</p>';
+  if (log.__html === html) return;
+  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const last = list[list.length - 1];
+  log.innerHTML = html;
+  if (near || log.__html === undefined || (last && last.u === st.me)) log.scrollTop = log.scrollHeight;
+  log.__html = html;
+}
+
+async function sendChat() {
+  const inp = app.querySelector('#chat'), r = room();
+  if (!inp || !r) return;
+  const t = inp.value.trim().slice(0, 200);
+  if (!t) return;
+  inp.value = '';
+  const mine = P()[st.me], say = [...((mine && mine.say) || []), { t, at: Math.round(R().now()), g: r.g, k: r.k ?? null }].slice(-KEEP);
+  try {
+    await C.updateDoc(R().ref('players', st.me), { say });
+  } catch (e) {
+    const box = app.querySelector('#chat');
+    if (box && !box.value) box.value = t;
+    toast(C.errText(e));
+  }
+}
+
 /* 대기실 */
 
 function lobbyHtml() {
   return cols('lobby', `
     <div class="bigcode"><span>${esc(st.code)}</span><button class="chip" data-act="copy">초대 링크 복사</button></div>
     <h2 class="label" data-fill="count"></h2>
-    <ul class="people" data-fill="people"></ul>`, `
+    <ul class="people" data-fill="people"></ul>
+    ${chatHtml()}`, `
     <div data-fill="settings"></div>
     <div class="foot" data-fill="start"></div>`);
 }
@@ -348,8 +398,9 @@ function clueHtml(r) {
       <input id="clue" maxlength="40" autocomplete="off" placeholder="제시어 설명 한마디">
       <button class="btn" data-act="clue">말하기</button></div>` : ''}
     <div class="foot" data-fill="host"></div>`, `
-    <h2 class="label">설명</h2>
-    <ol class="turns" data-fill="turns"></ol>`);
+    <div class="sc"><h2 class="label">설명</h2>
+    <ol class="turns" data-fill="turns"></ol></div>
+    ${chatHtml()}`);
 }
 
 function turnsHtml(r, live) {
@@ -379,7 +430,7 @@ function fillClue(r) {
   setFill('round', tryOf(r) > 1 ? chance(r) : `${Math.min(r.rounds, Math.floor(r.turn / n) + 1)} / ${r.rounds} 바퀴`);
   setFill('turns', turnsHtml(r, true));
   // PC에서 목록이 길면 지금 말하는 사람이 보이게 따라간다
-  const now = app.querySelector('.turns li.now'), side = now && now.closest('.side'), at = `${r.g}:${r.k ?? ''}:${r.turn}`;
+  const now = app.querySelector('.turns li.now'), side = now && now.closest('.sc'), at = `${r.g}:${r.k ?? ''}:${r.turn}`;
   if (side && st.turnAt !== at && side.scrollHeight > side.clientHeight) side.scrollTop += now.getBoundingClientRect().top - side.getBoundingClientRect().top - side.clientHeight / 2;
   st.turnAt = at;
   setFill('seats', seatsHtml(r, 'clue'));
@@ -409,8 +460,9 @@ function voteHtml(r) {
     ${tableHtml(r)}
     <div class="grid" data-fill="vote"></div>
     <div class="foot" data-fill="host"></div>`, `
-    <h2 class="label">설명</h2>
-    <ol class="turns" data-fill="turns"></ol>`);
+    <div class="sc"><h2 class="label">설명</h2>
+    <ol class="turns" data-fill="turns"></ol></div>
+    ${chatHtml()}`);
 }
 
 const voters = r => r.order.filter(u => !isOut(u));
@@ -488,7 +540,8 @@ function resultHtml() {
   return cols('play', `
     <div data-fill="res"></div>
     <div class="foot" data-fill="host"></div>`, `
-    <div data-fill="resside"></div>`);
+    <div class="sc" data-fill="resside"></div>
+    ${chatHtml()}`);
 }
 
 // 조를 나눴으면 모든 조가 끝난 뒤에 우승을 가린다
@@ -555,6 +608,7 @@ app.addEventListener('click', async e => {
     if (a === 'settings') { const r = room(); return openSettings([{ key: '3d', label: '3D 사람', on: v3, flip: flip3d }], r && r.phase !== 'lobby' ? setHtml(r.set, false, (raw().order || []).length) : ''); }
     if (a === 'copy') return await copyLink(b, st.code);
     if (a === 'leave') return await leave();
+    if (a === 'send') return await sendChat();
     if (a === 'clue') return await sendClue();
     if (a === 'guess') return await sendGuess();
     if (a === 'vote') {
